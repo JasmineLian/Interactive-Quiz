@@ -118,6 +118,19 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
 .pill b{font-weight:700;margin-left:4px}
 .tag.warn{background:#FAEEDA;color:#854F0B}
 .tag.pre{background:#E6EEF8;color:#2A5788}
+.q-section{background:var(--brand-soft);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+.q-section b{display:block;font-size:17px;color:var(--brand-dark)}
+.q-section div{white-space:pre-line;font-size:14.5px;color:var(--ink);margin-top:4px}
+.qdesc{white-space:pre-line;color:var(--muted);font-size:14.5px;margin:-10px 0 16px}
+.scale{display:flex;gap:8px;flex-wrap:wrap}
+.scale button{flex:1;min-width:48px;padding:14px 0;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:18px;font-weight:600;cursor:pointer;color:var(--ink)}
+.scale button.sel{background:var(--brand);border-color:var(--brand);color:#fff}
+.scale-lbl{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:8px}
+.bar{height:10px;background:#EEF2F0;border-radius:5px;overflow:hidden;min-width:80px}
+.bar i{display:block;height:100%;background:var(--brand-mid)}
+.stats-q{border-top:1px solid var(--line);padding:16px 0}
+.stats-q table td{padding:5px 8px;font-size:14px}
+.stats-q .avg{font-size:22px;font-weight:700;color:var(--brand-dark)}
 .stat-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
 .stat-card{text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:14px 16px;cursor:pointer;font:inherit;color:var(--ink)}
 .stat-card b{display:block;font-size:26px;line-height:1.15}
@@ -201,8 +214,10 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
       <div class="card">
         <div class="between hint"><span id="qCounter"></span><span id="qAnswered"></span></div>
         <div class="progress"><i id="qBar"></i></div>
+        <div class="q-section hidden" id="qSection"></div>
         <span class="qtype" id="qType"></span>
         <p class="qtext" id="qText"></p>
+        <div class="qdesc hidden" id="qDesc"></div>
         <div id="qOpts"></div>
         <div class="between" style="margin-top:16px">
           <button class="btn" id="btnPrev">上一題</button>
@@ -350,7 +365,8 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
         <label class="f" for="setKind">類型</label>
         <select id="setKind" style="max-width:360px">
           <option value="exam">測驗（計分）</option>
-          <option value="survey">問卷（不計分，例如滿意度調查）</option>
+          <option value="survey">問卷（不計分）</option>
+          <option value="satisfaction">滿意度調查（不計分，含量表題與統計結果）</option>
         </select>
         <div id="prepostBox">
           <label class="row" style="margin-top:12px;gap:8px;font-size:14px;cursor:pointer">
@@ -424,6 +440,21 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
       <div class="row">
         <button class="btn" id="btnAddQ">＋ 新增題目</button>
         <button class="btn" id="btnReloadBank">放棄修改，重新載入</button>
+      </div>
+    </div>
+    <div id="bankStats" class="hidden">
+      <div class="card">
+        <a href="#" id="lnkStatsBack" class="hint" style="color:var(--muted)">← 返回測驗清單</a>
+        <div class="between" style="margin-top:4px">
+          <div><h2 id="statsTitle"></h2><p class="sub" style="margin:0" id="statsSub"></p></div>
+          <div class="row">
+            <button class="btn sm" id="btnStatsReload">重新整理</button>
+            <button class="btn sm" id="btnStatsCsv">匯出統計結果 (CSV)</button>
+            <button class="btn sm" id="btnStatsRaw">匯出回覆明細 (CSV)</button>
+          </div>
+        </div>
+        <div class="stat-cards" id="statsCards"></div>
+        <div id="statsBody" style="margin-top:18px"></div>
       </div>
     </div>
     <div id="bankProg" class="hidden">
@@ -553,8 +584,10 @@ const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
-const TYPE_LABEL = {single:"單選題", multi:"複選題", tf:"是非題", text:"問答題"};
-const LETTERS = "ABCDEFGHIJ";
+const TYPE_LABEL = {single:"單選題", multi:"複選題", tf:"是非題", text:"問答題", scale:"量表題", section:"說明區段"};
+const NOSCORE = k => k === "survey" || k === "satisfaction";   // 問卷、滿意度調查不計分
+const KIND_NAME = {exam:"測驗", survey:"問卷", satisfaction:"滿意度調查"};
+const LETTERS = "ABCDEFGHIJKLMNOPQRST";
 const pad = n => String(n).padStart(2,"0");
 const fmt = d => `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 const fmtDur = s => `${pad(Math.floor(s/60))}:${pad(s%60)}`;
@@ -715,7 +748,7 @@ $("#loginForm").addEventListener("submit", async e => {
   catch(err){ $("#loginErr").textContent = err.message; $("#btnStart").disabled = false; refreshPick(); return; }
   if(!quiz.questions.length){ $("#loginErr").textContent = "這份測驗沒有題目"; refreshPick(); return; }
   const now = new Date();
-  S = { quizId, stage: quiz.stage || "", kind: quiz.kind || "exam", title: qLabel(quiz), byId, askUnit, idno, name, unit, loginDate: now, loginAt: fmt(now), qs: quiz.questions, ans: quiz.questions.map(q => q.type === "text" ? "" : []), cur: 0, showMiss: false };
+  S = { quizId, stage: quiz.stage || "", kind: quiz.kind || "exam", title: qLabel(quiz), byId, askUnit, idno, name, unit, loginDate: now, loginAt: fmt(now), qs: quiz.questions, ans: quiz.questions.map(q => q.type === "text" || q.type === "scale" ? "" : []), cur: 0, showMiss: false };
   setHeaderTitle(S.title);
   $("#mName").textContent = name; setMetaWho(); $("#mLogin").textContent = S.loginAt;
   $("#vLogin").classList.add("hidden"); $("#adminEntry").classList.add("hidden"); $("#vQuiz").classList.remove("hidden");
@@ -724,7 +757,7 @@ $("#loginForm").addEventListener("submit", async e => {
   renderQ();
 });
 
-const isAnswered = i => { const a = S.ans[i]; return Array.isArray(a) ? a.length > 0 : !!String(a || "").trim(); };
+const isAnswered = i => { const a = S.ans[i]; return Array.isArray(a) ? a.length > 0 : a !== null && a !== undefined && String(a).trim() !== ""; };
 const missingRequired = () => S.qs.map((q,i)=>i).filter(i => S.qs[i].required && !isAnswered(i));
 function renderProgress(){
   const n = S.qs.length, answered = S.qs.filter((_,i)=>isAnswered(i)).length;
@@ -741,7 +774,15 @@ function renderQ(){
   $("#qCounter").textContent = `第 ${S.cur+1} / ${n} 題`;
   $("#qType").textContent = TYPE_LABEL[q.type];
   $("#qText").innerHTML = esc(q.text) + (q.required ? `<span class="req">＊必填</span>` : "");
-  if(q.type === "text"){
+  $("#qSection").innerHTML = q.section ? `<b>${esc(q.section.title)}</b>${q.section.desc ? `<div>${esc(q.section.desc)}</div>` : ""}` : "";
+  $("#qSection").classList.toggle("hidden", !q.section);
+  $("#qDesc").textContent = q.desc || ""; $("#qDesc").classList.toggle("hidden", !q.desc);
+  if(q.type === "scale"){
+    const lo = +q.options[0], hi = +q.options[1], cur = S.ans[S.cur];
+    $("#qOpts").innerHTML = `<div class="scale">${Array.from({length: hi - lo + 1}, (_, k) => lo + k).map(v => `<button type="button" data-v="${v}" class="${String(cur) === String(v) ? "sel" : ""}">${v}</button>`).join("")}</div>
+      <div class="scale-lbl"><span>${esc(q.options[2] ? lo + " " + q.options[2] : "")}</span><span>${esc(q.options[3] ? hi + " " + q.options[3] : "")}</span></div>`;
+    $$("#qOpts .scale button").forEach(b => b.onclick = () => { S.ans[S.cur] = +b.dataset.v; renderQ(); });
+  } else if(q.type === "text"){
     $("#qOpts").innerHTML = `<textarea class="ans" id="qTextAns" maxlength="2000" placeholder="請在這裡輸入你的回答">${esc(S.ans[S.cur])}</textarea>`;
     $("#qTextAns").oninput = e => { S.ans[S.cur] = e.target.value; renderProgress(); };
   } else {
@@ -815,7 +856,7 @@ async function send(){
   clearInterval(tick);
   if(!S.payload) S.payload = payload();
   $("#vQuiz").classList.add("hidden"); $("#vSending").classList.remove("hidden");
-  $("#sendMsg").textContent = S.kind === "survey" ? "正在送出，請稍候。" : "正在計分，請稍候。"; $("#sendMsg").style.color = "";
+  $("#sendMsg").textContent = NOSCORE(S.kind) ? "正在送出，請稍候。" : "正在計分，請稍候。"; $("#sendMsg").style.color = "";
   $("#btnRetry").classList.add("hidden");
   try{
     const r = await api("submit", S.payload);
@@ -1017,7 +1058,7 @@ let adminQuizzes = [], settings = null, unitsDirty = false;
 let bank = null, bankDirty = false;   // bank = 正在編輯的那份測驗
 
 const quizLink = (id, stage) => location.origin + location.pathname + "?quiz=" + encodeURIComponent(id) + (stage ? "&stage=" + stage : "");
-const KIND_TAG = q => q.kind === "survey" ? '<span class="tag neu">問卷</span>' : q.prepost ? '<span class="tag pre">前後測</span>' : '<span class="tag ok">測驗</span>';
+const KIND_TAG = q => q.kind === "satisfaction" ? '<span class="tag warn">滿意度</span>' : q.kind === "survey" ? '<span class="tag neu">問卷</span>' : q.prepost ? '<span class="tag pre">前後測</span>' : '<span class="tag ok">測驗</span>';
 function showLinks(q){
   if(!q.prepost){ copyText(quizLink(q.id)); return; }
   const box = "flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:9px;font:inherit";
@@ -1052,6 +1093,7 @@ function renderQuizTable(){
       <td style="white-space:nowrap">
         <button class="btn sm" data-edit="${esc(q.id)}">編輯</button>
         <button class="btn sm" data-prog="${esc(q.id)}">完成狀況</button>
+        ${NOSCORE(q.kind) ? `<button class="btn sm" data-stats="${esc(q.id)}">統計結果</button>` : ""}
         <button class="btn sm" data-copylink="${esc(q.id)}">複製連結</button>
         <button class="btn sm" data-dup="${esc(q.id)}">複製測驗</button>
         <button class="btn sm danger" data-delq="${esc(q.id)}">刪除</button>
@@ -1066,6 +1108,7 @@ function renderQuizTable(){
   });
   $$("[data-copylink]").forEach(b => b.onclick = () => showLinks(adminQuizzes.find(q=>q.id===b.dataset.copylink)));
   $$("[data-prog]").forEach(b => b.onclick = () => openProgress(adminQuizzes.find(q=>q.id===b.dataset.prog)));
+  $$("[data-stats]").forEach(b => b.onclick = () => openStats(adminQuizzes.find(q=>q.id===b.dataset.stats)));
   $$("[data-dup]").forEach(b => b.onclick = () => {
     const src = adminQuizzes.find(q=>q.id===b.dataset.dup);
     askTitle("複製測驗", "會複製全部題目與設定，新測驗預設為關閉作答。", src.title + "（複本）", async title => {
@@ -1093,13 +1136,14 @@ $("#btnNewQuiz").onclick = () => {
     `<label class="f" style="margin-top:0">類型</label><div class="kind-opts">
       <label><input type="radio" name="nqKind" value="exam" checked><span>測驗（計分）<small>選擇題自動計分，可設定達標分數</small></span></label>
       <label><input type="radio" name="nqKind" value="prepost"><span>前後測（計分）<small>課前做前測（部分題目）、課後做後測（全部題目），可比較進步幅度</small></span></label>
-      <label><input type="radio" name="nqKind" value="survey"><span>問卷（不計分）<small>滿意度、意見調查等，不設正確答案</small></span></label></div>
+      <label><input type="radio" name="nqKind" value="survey"><span>問卷（不計分）<small>意見調查等，不設正確答案</small></span></label>
+      <label><input type="radio" name="nqKind" value="satisfaction"><span>滿意度調查（不計分）<small>1～5 分量表、說明區段，自動統計平均分數與各選項比例</small></span></label></div>
      <label class="f">名稱</label><input type="text" id="nqTitle" style="${box}"><div class="err" id="nqErr"></div>`,
     [{text:"取消"}, {text:"建立", cls:"primary", fn: async ()=>{
       const title = $("#nqTitle").value.trim(), k = ($$('[name="nqKind"]').find(x=>x.checked) || {}).value;
       if(!title){ $("#nqErr").textContent = "請輸入名稱"; return true; }
       try{
-        const j = await api("createQuiz", {title, kind: k === "survey" ? "survey" : "exam", prepost: k === "prepost"});
+        const j = await api("createQuiz", {title, kind: k === "prepost" ? "exam" : k, prepost: k === "prepost"});
         await loadAdminData(); openQuiz(j.quiz.id, j.quiz);
       }catch(e){ $("#nqErr").textContent = e.message; return true; }
     }}]);
@@ -1152,7 +1196,7 @@ $("#btnSaveUnits").onclick = async () => {
 };
 
 /* ---------- 編輯單一測驗 ---------- */
-function showBankHome(){ $("#bankEdit").classList.add("hidden"); $("#bankProg").classList.add("hidden"); $("#bankHome").classList.remove("hidden"); loadAdminData(); }
+function showBankHome(){ $("#bankEdit").classList.add("hidden"); $("#bankProg").classList.add("hidden"); $("#bankStats").classList.add("hidden"); $("#bankHome").classList.remove("hidden"); loadAdminData(); }
 $("#lnkBack").onclick = e => { e.preventDefault();
   bankDirty ? confirmBox("返回測驗清單", "這份測驗有尚未儲存的修改，返回後會遺失。", "仍要返回", ()=>{ bankDirty = false; bank = null; showBankHome(); }) : (bank = null, showBankHome());
 };
@@ -1165,7 +1209,7 @@ function setClean(msg, ok){
   $("#saveState").textContent = msg; $("#saveState").style.color = ok ? "var(--ok)" : "";
 }
 async function openQuiz(id, preloaded){
-  $("#bankHome").classList.add("hidden"); $("#bankProg").classList.add("hidden"); $("#bankEdit").classList.remove("hidden");
+  $("#bankHome").classList.add("hidden"); $("#bankProg").classList.add("hidden"); $("#bankStats").classList.add("hidden"); $("#bankEdit").classList.remove("hidden");
   $("#editTitle").textContent = "載入中…"; $("#bankList").innerHTML = ""; loadRoster(id);
   try{
     bank = preloaded || (await api("getBank", {quizId:id})).quiz;
@@ -1177,10 +1221,11 @@ function validateBank(){
   if(!String(bank.title||"").trim()) return "請輸入測驗名稱";
   for(let i=0;i<bank.questions.length;i++){
     const q = bank.questions[i];
-    if(!q.text.trim()) return `第 ${i+1} 題沒有題目`;
-    if(q.type === "text") continue;
+    if(!q.text.trim()) return q.type === "section" ? `第 ${i+1} 題（說明區段）沒有標題` : `第 ${i+1} 題沒有題目`;
+    if(q.type === "text" || q.type === "section") continue;
+    if(q.type === "scale"){ const lo = parseInt(q.options[0]), hi = parseInt(q.options[1]); if(!(lo < hi) || hi - lo > 10) return `第 ${i+1} 題量表分數範圍不正確（最低分要小於最高分，最多 11 個刻度）`; continue; }
     if(q.options.some(o=>!String(o).trim())) return `第 ${i+1} 題有空白選項`;
-    if(bank.kind !== "survey" && !q.answer.length) return `第 ${i+1} 題沒有設定正確答案`;
+    if(!NOSCORE(bank.kind) && !q.answer.length) return `第 ${i+1} 題沒有設定正確答案`;
   }
   if((bank.open || bank.postOpen) && !bank.questions.length) return "沒有題目的測驗不能開放作答";
   if(bank.prepost && bank.open && !bank.questions.some(q=>q.pre)) return "前測沒有題目：請勾選「前測題」，或按「前一半設為前測題」";
@@ -1206,8 +1251,8 @@ const halfCount = n => Math.ceil(n / 2);
 function renderBank(){
   $("#editTitle").textContent = bank.title || "未命名測驗";
   $("#setTitle").value = bank.title || "";
-  const survey = bank.kind === "survey", pp = !survey && !!bank.prepost;
-  $("#setKind").value = survey ? "survey" : "exam";
+  const survey = NOSCORE(bank.kind), pp = !survey && !!bank.prepost;
+  $("#setKind").value = KIND_NAME[bank.kind] ? bank.kind : "exam";
   $("#prepostBox").classList.toggle("hidden", survey);
   $("#setPrepost").checked = pp;
   $("#setOpen").checked = !!bank.open;
@@ -1236,21 +1281,27 @@ function renderBank(){
     <div class="card qedit" data-i="${i}">
       <div class="between" style="margin-bottom:8px">
         <div class="row" style="gap:12px">
-          <b>第 ${i+1} 題</b>
+          <b>${q.type === "section" ? "說明區段" : `第 ${i+1} 題`}</b>
           <label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="required" ${q.required?"checked":""} style="accent-color:var(--brand);width:16px;height:16px"> 必填</label>
           ${pp ? `<label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="pre" ${q.pre?"checked":""} style="accent-color:#2A5788;width:16px;height:16px"> 前測題</label>` : ""}
         </div>
         <div class="row">
           <select data-k="type" style="width:auto;padding:5px 8px">
-            ${Object.entries(TYPE_LABEL).map(([k,v])=>`<option value="${k}" ${q.type===k?"selected":""}>${v}</option>`).join("")}
+            ${Object.entries(TYPE_LABEL).filter(([k]) => survey || q.type === k || !["scale","section"].includes(k)).map(([k,v])=>`<option value="${k}" ${q.type===k?"selected":""}>${v}</option>`).join("")}
           </select>
           <button class="btn sm" data-act="up" ${i===0?"disabled":""}>↑</button>
           <button class="btn sm" data-act="down" ${i===bank.questions.length-1?"disabled":""}>↓</button>
           <button class="btn sm danger" data-act="del">刪除</button>
         </div>
       </div>
-      <textarea data-k="text" placeholder="題目">${esc(q.text)}</textarea>
-      ${q.type === "text" ? `<div class="hint" style="margin:10px 0 0">問答題：作答者自行輸入文字回答，不計分，內容會記錄在作答紀錄。</div>` : `
+      <textarea data-k="text" placeholder="${q.type === "section" ? "區段標題，例如：滿意度調查" : "題目"}">${esc(q.text)}</textarea>
+      ${q.type === "section" ? `<div class="hint" style="margin:10px 0 0">說明區段：不用作答，會顯示在下一題的上方，用來分段或放說明文字。</div>`
+      : q.type === "scale" ? `<div class="grid2" style="margin-top:10px">
+          <div><div class="hint">最低分</div><input type="text" inputmode="numeric" data-opt="0" value="${esc(q.options[0])}"></div>
+          <div><div class="hint">最高分</div><input type="text" inputmode="numeric" data-opt="1" value="${esc(q.options[1])}"></div>
+          <div><div class="hint">最低分說明</div><input type="text" data-opt="2" value="${esc(q.options[2]||"")}" placeholder="例：非常不滿意"></div>
+          <div><div class="hint">最高分說明</div><input type="text" data-opt="3" value="${esc(q.options[3]||"")}" placeholder="例：非常滿意"></div></div>`
+      : q.type === "text" ? `<div class="hint" style="margin:10px 0 0">問答題：作答者自行輸入文字回答，不計分，內容會記錄在作答紀錄。</div>` : `
       <div class="hint" style="margin:10px 0 6px">${survey ? `選項${q.type==="multi"?"（作答者可多選）":""}` : `選項（勾選正確答案${q.type==="multi"?"，可多選":""}）`}</div>
       <div class="opts">
         ${q.options.map((o,k)=>`
@@ -1262,7 +1313,8 @@ function renderBank(){
           </div>`).join("")}
       </div>
       ${q.type!=="tf" && q.options.length<LETTERS.length ? `<button class="btn sm" data-act="addopt">＋ 選項</button>` : ""}`}
-      ${survey ? "" : `<label class="f">${q.type === "text" ? "參考答案／說明（選填）" : "解析（選填）"}</label>
+      ${survey || q.type === "section" ? `<label class="f">${q.type === "section" ? "區段說明（選填）" : "題目說明（選填，顯示在題目下方）"}</label>
+      <textarea data-k="explain" rows="2">${esc(q.explain||"")}</textarea>` : `<label class="f">${q.type === "text" ? "參考答案／說明（選填）" : "解析（選填）"}</label>
       <input type="text" data-k="explain" value="${esc(q.explain||"")}">`}
     </div>`).join("");
 
@@ -1275,8 +1327,9 @@ function renderBank(){
     box.querySelector('[data-k="type"]').onchange = e => {
       const was = q.type;
       q.type = e.target.value;
-      if(q.type==="text"){ q.options = []; q.answer = []; }
-      else if(was==="text"){ q.options = q.type==="tf" ? ["是","否"] : ["","","",""]; q.answer = [0]; }
+      if(q.type==="text" || q.type==="section"){ q.options = []; q.answer = []; if(q.type==="section") q.required = false; }
+      else if(q.type==="scale"){ q.options = ["1","5","非常不滿意","非常滿意"]; q.answer = []; }
+      else if(["text","scale","section"].includes(was)){ q.options = q.type==="tf" ? ["是","否"] : ["","","",""]; q.answer = [0]; }
       else if(q.type==="tf"){ q.options = ["是","否"]; q.answer = [q.answer[0]===1?1:0]; }
       else if(q.type==="single"){ q.answer = q.answer.length ? [q.answer[0]] : [0]; }
       markDirty(); renderBank();
@@ -1310,7 +1363,7 @@ $("#setIntro").oninput = e => { bank.intro = e.target.value; markDirty(); };
 $("#setOutro").oninput = e => { bank.outro = e.target.value; markDirty(); };
 $("#setIntroPost").oninput = e => { bank.introPost = e.target.value; markDirty(); };
 $("#setOutroPost").oninput = e => { bank.outroPost = e.target.value; markDirty(); };
-$("#setKind").onchange = e => { bank.kind = e.target.value; if(bank.kind === "survey"){ bank.prepost = false; bank.postOpen = false; } markDirty(); renderBank(); };
+$("#setKind").onchange = e => { bank.kind = e.target.value; if(NOSCORE(bank.kind)){ bank.prepost = false; bank.postOpen = false; } markDirty(); renderBank(); };
 $("#setPrepost").onchange = e => {
   bank.prepost = e.target.checked;
   if(bank.prepost){ bank.askId = true; bank.askUnit = false; }   // 前後測預設：姓名＋身分證字號
@@ -1322,7 +1375,7 @@ $("#btnPreHalf").onclick = () => { const h = halfCount(bank.questions.length); b
 $("#btnPreNone").onclick = () => { bank.questions.forEach(q => { q.pre = false; }); markDirty(); renderBank(); };
 $("#setPass").oninput = e => { bank.pass = Math.max(0, Math.min(100, parseInt(e.target.value)||0)); markDirty(); };
 $("#setReview").onchange = e => { bank.reviewMode = e.target.value; markDirty(); };
-$("#btnAddQ").onclick = () => { bank.questions.push({type:"single", text:"", options:["","","",""], answer:[0], explain:"", required:true}); markDirty(); renderBank(); window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"}); };
+$("#btnAddQ").onclick = () => { bank.questions.push(bank.kind === "satisfaction" ? {type:"scale", text:"", options:["1","5","非常不滿意","非常滿意"], answer:[], explain:"", required:true} : {type:"single", text:"", options:["","","",""], answer:[0], explain:"", required:true}); markDirty(); renderBank(); window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"}); };
 
 /* ---------- 應作答名單 ---------- */
 let roster = [], rosterQuiz = "", rosterPfx = "";   // rosterPfx："" = 測驗的名單；"ck" = 簽到表的名單
@@ -1403,8 +1456,8 @@ $("#btnRosterClear").onclick = () => confirmBox("清空名單", "確定清空應
 /* ---------- 完成狀況 ---------- */
 let prog = null, progFilter = "";
 async function openProgress(q){
-  $("#bankHome").classList.add("hidden"); $("#bankEdit").classList.add("hidden"); $("#bankProg").classList.remove("hidden");
-  const mode = q.kind === "survey" ? "survey" : q.prepost ? "prepost" : "exam";
+  $("#bankHome").classList.add("hidden"); $("#bankEdit").classList.add("hidden"); $("#bankStats").classList.add("hidden"); $("#bankProg").classList.remove("hidden");
+  const mode = NOSCORE(q.kind) ? "survey" : q.prepost ? "prepost" : "exam";
   prog = { quiz: q, mode, rows: [], extra: [], pass: q.pass }; progFilter = ""; $("#progSearch").value = "";
   $("#progTitle").textContent = q.title; $("#progSub").textContent = "載入中…";
   $("#progFilters").innerHTML = ""; $("#progTable").innerHTML = ""; $("#progExtra").innerHTML = "";
@@ -1544,6 +1597,96 @@ $("#btnProgCsv").onclick = () => {
   download(`完成狀況_${t}_${stamp()}.csv`, toCSV(rows), "text/csv");
 };
 
+/* ---------- 統計結果（問卷、滿意度調查） ---------- */
+let stats = null;
+async function openStats(q){
+  $("#bankHome").classList.add("hidden"); $("#bankEdit").classList.add("hidden"); $("#bankProg").classList.add("hidden"); $("#bankStats").classList.remove("hidden");
+  $("#statsTitle").textContent = q.title; $("#statsSub").textContent = "載入中…"; $("#statsCards").innerHTML = ""; $("#statsBody").innerHTML = "";
+  try{
+    const [b, p] = await Promise.all([api("getBank", {quizId: q.id}), api("getProgress", {quizId: q.id})]);
+    stats = buildStats(q, b.quiz.questions, p.records, p.roster);
+    renderStats();
+  }catch(e){ $("#statsSub").textContent = e.message; }
+}
+function buildStats(quiz, questions, records, roster){
+  // 同一人多次填寫只取最後一次
+  const latest = {};
+  records.forEach(r => { const k = r.idno || (nmKey(r.name) + "|" + nmKey(r.unit)); if(!latest[k] || String(r.submitAt) > String(latest[k].submitAt)) latest[k] = r; });
+  const people = Object.values(latest).sort((a,b) => String(a.submitAt).localeCompare(String(b.submitAt)));
+  const withData = people.filter(r => r.answers);
+  const items = questions.map(q => {
+    const it = { q, n: 0 };
+    if(q.type === "section") return it;
+    const vals = withData.map(r => ({ r, v: r.answers[q.id] })).filter(x => x.v !== undefined && x.v !== null && !(Array.isArray(x.v) && !x.v.length) && x.v !== "");
+    it.n = vals.length;
+    if(q.type === "scale"){
+      const lo = +q.options[0] || 1, hi = +q.options[1] || 5;
+      it.lo = lo; it.hi = hi; it.dist = Array.from({length: hi - lo + 1}, (_, k) => ({ v: lo + k, c: vals.filter(x => +x.v === lo + k).length }));
+      it.avg = vals.length ? Math.round(vals.reduce((s, x) => s + (+x.v), 0) / vals.length * 100) / 100 : null;
+    } else if(q.type === "text"){
+      it.texts = vals.map(x => ({ name: x.r.name, text: String(x.v) }));
+    } else {
+      it.counts = q.options.map((o, k) => ({ o, c: vals.filter(x => (x.v || []).includes(k)).length }));
+    }
+    return it;
+  });
+  const scales = items.filter(it => it.q.type === "scale" && it.avg !== null);
+  const all = [].concat(...items.filter(it => it.q.type === "scale").map(it => it.dist.map(d => Array(d.c).fill(d.v)))).flat();
+  return { quiz, items, people, withData, records, roster: roster || [], overall: all.length ? Math.round(all.reduce((a, b) => a + b, 0) / all.length * 100) / 100 : null,
+    scaleMax: scales.length ? Math.max(...scales.map(it => it.hi)) : 5 };
+}
+function renderStats(){
+  const st = stats, pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const inRoster = st.roster.length ? st.people.filter(r => st.roster.some(p => (p.idno && r.idno && p.idno.toUpperCase() === r.idno.toUpperCase()) || (!p.idno && nmKey(p.name) === nmKey(r.name)))).length : 0;
+  $("#statsSub").textContent = `回覆 ${st.people.length} 人（共送出 ${st.records.length} 次，同一人多次填寫取最後一次）` +
+    (st.people.length > st.withData.length ? `｜其中 ${st.people.length - st.withData.length} 筆為舊版紀錄，沒有逐題資料，不列入統計` : "");
+  const cards = [[st.people.length, "回覆人數（不重複）", `共送出 ${st.records.length} 次`, ""]];
+  if(st.overall !== null) cards.push([st.overall, `整體平均（滿分 ${st.scaleMax}）`, "所有量表題平均", "ok"]);
+  if(st.roster.length) cards.push([`${inRoster}/${st.roster.length}`, "名單內已填寫", `完成率 ${pct(inRoster, st.roster.length)}%`, ""]);
+  $("#statsCards").innerHTML = cards.map(([n, l, sm, c]) => `<div class="stat-card ${c}" style="cursor:default"><b>${n}</b><span>${l}</span><small>${sm}</small></div>`).join("");
+  const scaleIt = st.items.filter(it => it.q.type === "scale");
+  let html = "";
+  if(scaleIt.length) html += `<h3 style="margin:0 0 8px">量表題平均分數</h3><div style="overflow-x:auto"><table><tr><th>題目</th><th>平均</th><th style="width:40%"></th><th>人數</th></tr>` +
+    scaleIt.map(it => `<tr><td>${esc(it.q.text)}</td><td><b>${it.avg ?? "—"}</b></td><td><div class="bar"><i style="width:${it.avg === null ? 0 : (it.avg - it.lo) / (it.hi - it.lo) * 100}%"></i></div></td><td class="hint">${it.n}</td></tr>`).join("") + `</table></div>`;
+  let no = 0;
+  html += st.items.map(it => {
+    const q = it.q;
+    if(q.type === "section") return `<h3 style="margin:26px 0 0;color:var(--brand-dark)">${esc(q.text)}</h3>`;
+    no++;
+    const head = `<div class="between"><b>${no}. ${esc(q.text)}</b><span class="hint">${TYPE_LABEL[q.type]}｜${it.n} 人回答</span></div>`;
+    let body = "";
+    if(q.type === "scale") body = `<div style="margin:6px 0"><span class="avg">${it.avg ?? "—"}</span> <span class="hint">平均分數（${it.lo}～${it.hi} 分）</span></div><table>` +
+      it.dist.slice().reverse().map(d => `<tr><td style="width:60px">${d.v} 分</td><td style="width:60%"><div class="bar"><i style="width:${pct(d.c, it.n)}%"></i></div></td><td>${d.c} 人</td><td class="hint">${pct(d.c, it.n)}%</td></tr>`).join("") + `</table>`;
+    else if(q.type === "text") body = it.texts.length ? `<div style="max-height:320px;overflow:auto;margin-top:8px">${it.texts.map(t => `<div class="anstext" style="margin-bottom:6px">${esc(t.text)} <span class="hint">— ${esc(t.name)}</span></div>`).join("")}</div>` : `<div class="hint" style="margin-top:6px">沒有人填寫</div>`;
+    else body = `<table style="margin-top:6px">` + it.counts.map(c => `<tr><td>${esc(c.o)}</td><td style="width:40%"><div class="bar"><i style="width:${pct(c.c, it.n)}%"></i></div></td><td>${c.c} 人</td><td class="hint">${pct(c.c, it.n)}%</td></tr>`).join("") + `</table>` +
+      (q.type === "multi" ? `<div class="hint">複選題：百分比為選擇該項的人數占回答人數</div>` : "");
+    return `<div class="stats-q">${head}${body}</div>`;
+  }).join("");
+  $("#statsBody").innerHTML = st.people.length ? html : `<div class="empty">還沒有人填寫</div>`;
+}
+$("#lnkStatsBack").onclick = e => { e.preventDefault(); showBankHome(); };
+$("#btnStatsReload").onclick = () => stats && openStats(stats.quiz);
+$("#btnStatsCsv").onclick = () => {
+  if(!stats) return;
+  const rows = [["題號","題目","題型","選項／分數","人數","百分比","平均分數"]]; let no = 0;
+  stats.items.forEach(it => {
+    const q = it.q; if(q.type === "section"){ rows.push(["", "【" + q.text + "】", "說明區段", "", "", "", ""]); return; }
+    no++;
+    if(q.type === "scale"){ rows.push([no, q.text, "量表題", "平均", it.n, "", it.avg ?? ""]); it.dist.forEach(d => rows.push(["", "", "", d.v + " 分", d.c, it.n ? Math.round(d.c / it.n * 100) + "%" : "", ""])); }
+    else if(q.type === "text"){ rows.push([no, q.text, "問答題", "", it.n, "", ""]); it.texts.forEach(t => rows.push(["", "", "", t.text, "", "", ""])); }
+    else { rows.push([no, q.text, TYPE_LABEL[q.type], "", it.n, "", ""]); it.counts.forEach(c => rows.push(["", "", "", c.o, c.c, it.n ? Math.round(c.c / it.n * 100) + "%" : "", ""])); }
+  });
+  download(`統計結果_${stats.quiz.title}_${stamp()}.csv`, toCSV(rows), "text/csv");
+};
+$("#btnStatsRaw").onclick = () => {
+  if(!stats) return;
+  const qs = stats.items.filter(it => it.q.type !== "section").map(it => it.q);
+  const val = (q, v) => v === undefined || v === null ? "" : q.type === "scale" || q.type === "text" ? v : (v || []).map(k => q.options[k]).join("、");
+  const rows = [["姓名","身分證字號","單位","送出時間"].concat(qs.map(q => q.text))].concat(
+    stats.withData.map(r => [r.name, r.idno || "", r.unit || "", r.submitAt].concat(qs.map(q => val(q, r.answers[q.id])))));
+  download(`回覆明細_${stats.quiz.title}_${stamp()}.csv`, toCSV(rows), "text/csv");
+};
+
 /* 匯出／匯入題目 */
 function questionsCSV(){
   const maxOpt = Math.max(2, ...bank.questions.map(q=>q.options.length));
@@ -1554,7 +1697,7 @@ function questionsCSV(){
   bank.questions.forEach((q,i)=>{
     const r = [i+1, TYPE_LABEL[q.type], q.text];
     for(let k=0;k<maxOpt;k++) r.push(q.options[k] ?? "");
-    r.push(bank.kind === "survey" ? "" : q.answer.map(a=>LETTERS[a]).join(""), q.explain||"", q.required ? "是" : "否", q.pre ? "是" : "");
+    r.push(NOSCORE(bank.kind) || ["text","scale","section"].includes(q.type) ? "" : q.answer.map(a=>LETTERS[a]).join(""), q.explain||"", q.required ? "是" : "否", q.pre ? "是" : "");
     rows.push(r);
   });
   return toCSV(rows);
@@ -1588,17 +1731,18 @@ function parseCSVRows(t){
 }
 function parseQCSV(t){
   const rows = parseCSVRows(t), h = rows.shift().map(x=>x.trim());
-  const iType=h.indexOf("題型"), iText=h.indexOf("題目"), iAns=h.indexOf("正確答案"), iExp=h.indexOf("解析"), iReq=h.indexOf("必填"), iPre=h.indexOf("前測");
+  const iType=h.indexOf("題型"), iText=h.indexOf("題目"), iAns=h.indexOf("正確答案"), iExp=h.indexOf("解析") >= 0 ? h.indexOf("解析") : h.indexOf("題目說明"), iReq=h.indexOf("必填"), iPre=h.indexOf("前測");
   const optCols = h.map((x,i)=>/^選項/.test(x)?i:-1).filter(i=>i>=0);
-  const typeMap = {"單選題":"single","複選題":"multi","是非題":"tf","問答題":"text"};
+  const typeMap = {"單選題":"single","複選題":"multi","是非題":"tf","問答題":"text","量表題":"scale","說明區段":"section","說明":"section"};
   return rows.map(r=>{
     const type = typeMap[(r[iType]||"").trim()] || "single";
     const required = iReq >= 0 && (r[iReq]||"").trim() === "是";
     const explain = iExp>=0 ? (r[iExp]||"") : "";
     const pre = iPre >= 0 && (r[iPre]||"").trim() === "是";
-    if(type === "text") return { type, text: r[iText]||"", options: [], answer: [], explain, required, pre };
+    if(type === "text" || type === "section") return { type, text: r[iText]||"", options: [], answer: [], explain, required: type === "text" && required, pre };
+    if(type === "scale"){ const o = optCols.slice(0, 4).map(i => (r[i]||"").trim()); return { type, text: r[iText]||"", options: [o[0]||"1", o[1]||"5", o[2]||"", o[3]||""], answer: [], explain, required, pre }; }
     const options = optCols.map(i=>(r[i]||"").trim()).filter(Boolean);
-    const answer = (r[iAns]||"A").toUpperCase().replace(/[^A-J]/g,"").split("").map(L=>LETTERS.indexOf(L)).filter(x=>x<options.length);
+    const answer = (r[iAns]||"A").toUpperCase().replace(/[^A-T]/g,"").split("").map(L=>LETTERS.indexOf(L)).filter(x=>x<options.length);
     return { type, text: r[iText]||"", options, answer: answer.length?answer:[0], explain, required, pre };
   });
 }
@@ -1798,7 +1942,7 @@ function openCk(c){
   ck = clone(c); ckDirty = false; ckShow("ckEdit");
   $("#ckEditTitle").textContent = ck.id ? ck.title : "新增簽到表";
   $("#ckTitle").value = ck.title; $("#ckOpen").checked = !!ck.open; $("#ckNotes").value = ck.notes;
-  const qs = adminQuizzes.filter(q => q.kind !== "survey");
+  const qs = adminQuizzes.filter(q => !NOSCORE(q.kind));
   $("#ckQuiz").innerHTML = `<option value="">不關聯</option>` + qs.map(q => `<option value="${esc(q.id)}">${esc(q.title)}${q.prepost ? "（後測成績）" : ""}</option>`).join("") +
     (ck.quizId && !qs.some(q => q.id === ck.quizId) ? `<option value="${esc(ck.quizId)}">（找不到的測驗）</option>` : "");
   $("#ckQuiz").value = ck.quizId || "";
