@@ -368,8 +368,12 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
           <label><input type="checkbox" id="setAskId" style="accent-color:var(--brand)"> 身分證字號</label>
         </div>
         <div class="hint" style="margin-top:4px">勾選身分證字號時，完成狀況與簽到表會用身分證字號比對名單，最準確。</div>
-        <label class="f" for="setIntro">作答前提示 <span class="hint" style="font-weight:400">（顯示在作答登入頁，例如作答說明、注意事項）</span></label>
+        <label class="f" for="setIntro"><span id="setIntroLabel">作答前提示</span> <span class="hint" style="font-weight:400">（顯示在作答登入頁，例如作答說明、注意事項）</span></label>
         <textarea id="setIntro" rows="4" placeholder="例：本測驗共 10 題，答對 6 題以上即通過。&#10;請使用本名作答，交卷後無法修改。"></textarea>
+        <div id="introPostBox" class="hidden">
+          <label class="f" for="setIntroPost">後測作答前提示 <span class="hint" style="font-weight:400">（顯示在後測的作答登入頁）</span></label>
+          <textarea id="setIntroPost" rows="4" placeholder="例：課程結束了！請完成後測，共 10 題，60 分以上達標。"></textarea>
+        </div>
         <label class="f" for="setOutro">作答後提示 <span class="hint" style="font-weight:400">（顯示在交卷結果頁，例如感謝語、後續安排）</span></label>
         <textarea id="setOutro" rows="4" placeholder="例：感謝您的參與！&#10;未達標者請於一週內重新作答。"></textarea>
         <div id="scoreBox">
@@ -1207,7 +1211,8 @@ function renderBank(){
   $("#postOpenWrap").classList.toggle("hidden", !pp);
   $("#setPostOpen").checked = !!bank.postOpen;
   $("#setAskUnit").checked = bank.askUnit !== false; $("#setAskId").checked = !!bank.askId;
-  $("#setIntro").value = bank.intro || ""; $("#setOutro").value = bank.outro || "";
+  $("#setIntro").value = bank.intro || ""; $("#setOutro").value = bank.outro || ""; $("#setIntroPost").value = bank.introPost || "";
+  $("#setIntroLabel").textContent = pp ? "前測作答前提示" : "作答前提示"; $("#introPostBox").classList.toggle("hidden", !pp);
   $("#scoreBox").classList.toggle("hidden", survey);
   $("#reviewHint").classList.toggle("hidden", !pp);
   $("#setPass").value = bank.pass ?? 60;
@@ -1298,6 +1303,7 @@ $("#setAskUnit").onchange = e => { bank.askUnit = e.target.checked; markDirty();
 $("#setAskId").onchange = e => { bank.askId = e.target.checked; markDirty(); };
 $("#setIntro").oninput = e => { bank.intro = e.target.value; markDirty(); };
 $("#setOutro").oninput = e => { bank.outro = e.target.value; markDirty(); };
+$("#setIntroPost").oninput = e => { bank.introPost = e.target.value; markDirty(); };
 $("#setKind").onchange = e => { bank.kind = e.target.value; if(bank.kind === "survey"){ bank.prepost = false; bank.postOpen = false; } markDirty(); renderBank(); };
 $("#setPrepost").onchange = e => {
   bank.prepost = e.target.checked;
@@ -1732,8 +1738,8 @@ $$("[data-sim]").forEach(b => b.onclick = () => {
   $$('input[name="ckType"]').forEach(r => { r.checked = false; }); renderCkPhase();
 });
 $("#btnCkAgain").onclick = () => {
-  if(CK) ls.del("quiz.ck." + CK.id);
-  $("#ckpName").value = ""; $("#ckpId").value = ""; $("#ckpErr").textContent = "";
+  const saved = CK && !ckPreview ? ls.get("quiz.ck." + CK.id, null) : null;   // 簽到後保留資料，簽退時自動帶入
+  $("#ckpName").value = saved ? saved.name || "" : ""; $("#ckpId").value = saved ? saved.idno || "" : ""; $("#ckpErr").textContent = "";
   $$('input[name="ckType"]').forEach(r => { r.checked = false; }); $$('.ck-types .opt').forEach(l => l.classList.remove("sel"));
   $("#ckDone").classList.add("hidden"); $("#ckForm").classList.remove("hidden");
   renderCkPhase(); $("#ckpName").focus();
