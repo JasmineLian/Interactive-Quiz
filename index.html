@@ -131,6 +131,15 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
 .stats-q{border-top:1px solid var(--line);padding:16px 0}
 .stats-q table td{padding:5px 8px;font-size:14px}
 .stats-q .avg{font-size:22px;font-weight:700;color:var(--brand-dark)}
+.mx-legend{font-size:13.5px;color:var(--muted);margin:-6px 0 12px}
+.mx-row{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px}
+.mx-row.done{border-color:var(--brand-mid)}
+.mx-row.miss{border-color:var(--bad)}
+.mx-label{font-weight:500;margin-bottom:8px}
+.mx-btns{display:flex;gap:6px;flex-wrap:wrap}
+.mx-btns button{width:42px;height:38px;border:1px solid var(--line);border-radius:7px;background:#fff;font:inherit;font-weight:600;cursor:pointer;color:var(--ink)}
+.mx-btns button.sel{background:var(--brand);border-color:var(--brand);color:#fff}
+.mx-chk{display:inline-flex;gap:6px;align-items:center;font-size:14px;margin-top:8px;cursor:pointer}
 .stat-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
 .stat-card{text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:14px 16px;cursor:pointer;font:inherit;color:var(--ink)}
 .stat-card b{display:block;font-size:26px;line-height:1.15}
@@ -374,6 +383,7 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
           <option value="exam">測驗（計分）</option>
           <option value="survey">問卷（不計分）</option>
           <option value="satisfaction">滿意度調查（不計分，含量表題與統計結果）</option>
+          <option value="annual">年度調查（不計分，含矩陣量表與統計結果）</option>
         </select>
         <div id="prepostBox">
           <label class="row" style="margin-top:12px;gap:8px;font-size:14px;cursor:pointer">
@@ -596,9 +606,13 @@ const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
-const TYPE_LABEL = {single:"單選題", multi:"複選題", tf:"是非題", text:"問答題", scale:"量表題", section:"說明區段"};
-const NOSCORE = k => k === "survey" || k === "satisfaction";   // 問卷、滿意度調查不計分
-const KIND_NAME = {exam:"測驗", survey:"問卷", satisfaction:"滿意度調查"};
+const TYPE_LABEL = {single:"單選題", multi:"複選題", tf:"是非題", text:"問答題", scale:"量表題", matrix:"矩陣量表", section:"說明區段"};
+const NOSCORE = k => k === "survey" || k === "satisfaction" || k === "annual";   // 問卷、滿意度調查、年度調查不計分
+const KIND_NAME = {exam:"測驗", survey:"問卷", satisfaction:"滿意度調查", annual:"年度調查"};
+/* 矩陣量表設定：最低分|最高分|最低分說明|最高分說明|勾選欄名稱|最低分不列入平均 */
+const parseMatrix = v => { const p = String(v || "").split("|"), lo = parseInt(p[0]), hi = parseInt(p[1]), ok = lo < hi && hi - lo <= 10;
+  return { lo: ok ? lo : 1, hi: ok ? hi : 5, loLabel: p[2] || "", hiLabel: p[3] || "", check: (p[4] || "").trim(), skipLo: (p[5] || "").trim() === "是" }; };
+const matrixStr = m => [m.lo, m.hi, m.loLabel || "", m.hiLabel || "", m.check || "", m.skipLo ? "是" : "否"].join("|");
 const LETTERS = "ABCDEFGHIJKLMNOPQRST";
 const pad = n => String(n).padStart(2,"0");
 const fmt = d => `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -774,7 +788,7 @@ $("#loginForm").addEventListener("submit", async e => {
   catch(err){ $("#loginErr").textContent = err.message; $("#btnStart").disabled = false; refreshPick(); return; }
   if(!quiz.questions.length){ $("#loginErr").textContent = "這份測驗沒有題目"; refreshPick(); return; }
   const now = new Date();
-  S = { quizId, stage: quiz.stage || "", kind: quiz.kind || "exam", title: qLabel(quiz), byId, askUnit, idno, name, unit, loginDate: now, loginAt: fmt(now), qs: quiz.questions, ans: quiz.questions.map(q => q.type === "text" || q.type === "scale" ? "" : []), cur: 0, showMiss: false, other: quiz.questions.map(() => "") };
+  S = { quizId, stage: quiz.stage || "", kind: quiz.kind || "exam", title: qLabel(quiz), byId, askUnit, idno, name, unit, loginDate: now, loginAt: fmt(now), qs: quiz.questions, ans: quiz.questions.map(q => q.type === "matrix" ? { v: q.options.map(() => null), c: [] } : q.type === "text" || q.type === "scale" ? "" : []), cur: 0, showMiss: false, other: quiz.questions.map(() => "") };
   setHeaderTitle(S.title);
   $("#mName").textContent = name; setMetaWho(); $("#mLogin").textContent = S.loginAt;
   $("#vLogin").classList.add("hidden"); $("#adminEntry").classList.add("hidden"); $("#vQuiz").classList.remove("hidden");
@@ -783,7 +797,9 @@ $("#loginForm").addEventListener("submit", async e => {
   renderQ();
 });
 
-const isAnswered = i => { const a = S.ans[i]; return Array.isArray(a) ? a.length > 0 : a !== null && a !== undefined && String(a).trim() !== ""; };
+const isAnswered = i => { const a = S.ans[i], q = S.qs[i];
+  if(q.type === "matrix") return q.required ? a.v.every(x => x !== null) : a.v.some(x => x !== null) || a.c.length > 0;
+  return Array.isArray(a) ? a.length > 0 : a !== null && a !== undefined && String(a).trim() !== ""; };
 const missingRequired = () => S.qs.map((q,i)=>i).filter(i => S.qs[i].required && !isAnswered(i));
 function renderProgress(){
   const n = S.qs.length, answered = S.qs.filter((_,i)=>isAnswered(i)).length;
@@ -803,7 +819,21 @@ function renderQ(){
   $("#qSection").innerHTML = q.section ? `<b>${esc(q.section.title)}</b>${q.section.desc ? `<div>${esc(q.section.desc)}</div>` : ""}` : "";
   $("#qSection").classList.toggle("hidden", !q.section);
   $("#qDesc").textContent = q.desc || ""; $("#qDesc").classList.toggle("hidden", !q.desc);
-  if(q.type === "scale"){
+  if(q.type === "matrix"){
+    const m = q.matrix, a = S.ans[S.cur], vals = Array.from({length: m.hi - m.lo + 1}, (_, k) => m.lo + k);
+    $("#qOpts").innerHTML = `<div class="mx-legend">${esc([m.loLabel ? m.lo + "＝" + m.loLabel : "", m.hiLabel ? m.hi + "＝" + m.hiLabel : ""].filter(Boolean).join("　～　"))}</div>` +
+      q.options.map((o, r) => `<div class="mx-row ${a.v[r] !== null ? "done" : S.showMiss && q.required ? "miss" : ""}">
+        <div class="mx-label">${esc(o)}</div>
+        <div class="mx-btns">${vals.map(v => `<button type="button" data-r="${r}" data-v="${v}" class="${a.v[r] === v ? "sel" : ""}">${v}</button>`).join("")}</div>
+        ${m.check ? `<label class="mx-chk"><input type="checkbox" data-mc="${r}" ${a.c.includes(r) ? "checked" : ""} style="accent-color:var(--brand)"> ${esc(m.check)}</label>` : ""}
+      </div>`).join("");
+    $$("#qOpts .mx-btns button").forEach(b => b.onclick = () => {
+      const r = +b.dataset.r; a.v[r] = +b.dataset.v;
+      b.parentElement.querySelectorAll("button").forEach(x => x.classList.toggle("sel", x === b));
+      b.closest(".mx-row").classList.add("done"); b.closest(".mx-row").classList.remove("miss"); renderProgress();
+    });
+    $$("#qOpts [data-mc]").forEach(c => c.onchange = () => { a.c = $$("#qOpts [data-mc]").filter(x => x.checked).map(x => +x.dataset.mc); renderProgress(); });
+  } else if(q.type === "scale"){
     const lo = +q.options[0], hi = +q.options[1], cur = S.ans[S.cur];
     $("#qOpts").innerHTML = `<div class="scale">${Array.from({length: hi - lo + 1}, (_, k) => lo + k).map(v => `<button type="button" data-v="${v}" class="${String(cur) === String(v) ? "sel" : ""}">${v}</button>`).join("")}</div>
       <div class="scale-lbl"><span>${esc(q.options[2] ? lo + " " + q.options[2] : "")}</span><span>${esc(q.options[3] ? hi + " " + q.options[3] : "")}</span></div>`;
@@ -1114,7 +1144,7 @@ let adminQuizzes = [], settings = null, unitsDirty = false;
 let bank = null, bankDirty = false;   // bank = 正在編輯的那份測驗
 
 const quizLink = (id, stage) => location.origin + location.pathname + "?quiz=" + encodeURIComponent(id) + (stage ? "&stage=" + stage : "");
-const KIND_TAG = q => q.kind === "satisfaction" ? '<span class="tag warn">滿意度</span>' : q.kind === "survey" ? '<span class="tag neu">問卷</span>' : q.prepost ? '<span class="tag pre">前後測</span>' : '<span class="tag ok">測驗</span>';
+const KIND_TAG = q => q.kind === "annual" ? '<span class="tag pre">年度調查</span>' : q.kind === "satisfaction" ? '<span class="tag warn">滿意度</span>' : q.kind === "survey" ? '<span class="tag neu">問卷</span>' : q.prepost ? '<span class="tag pre">前後測</span>' : '<span class="tag ok">測驗</span>';
 function showLinks(q){
   if(!q.prepost){ copyText(quizLink(q.id)); return; }
   const box = "flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:9px;font:inherit";
@@ -1200,7 +1230,8 @@ $("#btnNewQuiz").onclick = () => {
       <label><input type="radio" name="nqKind" value="exam" checked><span>測驗（計分）<small>選擇題自動計分，可設定達標分數</small></span></label>
       <label><input type="radio" name="nqKind" value="prepost"><span>前後測（計分）<small>課前做前測（部分題目）、課後做後測（全部題目），可比較進步幅度</small></span></label>
       <label><input type="radio" name="nqKind" value="survey"><span>問卷（不計分）<small>意見調查等，不設正確答案</small></span></label>
-      <label><input type="radio" name="nqKind" value="satisfaction"><span>滿意度調查（不計分）<small>1～5 分量表、說明區段，自動統計平均分數與各選項比例</small></span></label></div>
+      <label><input type="radio" name="nqKind" value="satisfaction"><span>滿意度調查（不計分）<small>1～5 分量表、說明區段，自動統計平均分數與各選項比例</small></span></label>
+      <label><input type="radio" name="nqKind" value="annual"><span>年度調查（不計分）<small>一年一次的需求調查，可用矩陣量表（多個項目各自評分＋勾選），自動統計排行</small></span></label></div>
      <label class="f">名稱</label><input type="text" id="nqTitle" style="${box}"><div class="err" id="nqErr"></div>`,
     [{text:"取消"}, {text:"建立", cls:"primary", fn: async ()=>{
       const title = $("#nqTitle").value.trim(), k = ($$('[name="nqKind"]').find(x=>x.checked) || {}).value;
@@ -1293,6 +1324,7 @@ function validateBank(){
     const q = bank.questions[i];
     if(!q.text.trim()) return q.type === "section" ? `第 ${i+1} 題（說明區段）沒有標題` : `第 ${i+1} 題沒有題目`;
     if(q.type === "text" || q.type === "section") continue;
+    if(q.type === "matrix"){ if(!q.options.length) return `第 ${i+1} 題（矩陣量表）沒有評分項目`; const m = q.matrix; if(!(m.lo < m.hi) || m.hi - m.lo > 10) return `第 ${i+1} 題分數範圍不正確（最低分要小於最高分，最多 11 個刻度）`; continue; }
     if(q.type === "scale"){ const lo = parseInt(q.options[0]), hi = parseInt(q.options[1]); if(!(lo < hi) || hi - lo > 10) return `第 ${i+1} 題量表分數範圍不正確（最低分要小於最高分，最多 11 個刻度）`; continue; }
     if(q.options.some(o=>!String(o).trim())) return `第 ${i+1} 題有空白選項`;
     if(!NOSCORE(bank.kind) && !q.answer.length) return `第 ${i+1} 題沒有設定正確答案`;
@@ -1362,7 +1394,7 @@ function renderBank(){
         </div>
         <div class="row">
           <select data-k="type" style="width:auto;padding:5px 8px">
-            ${Object.entries(TYPE_LABEL).filter(([k]) => survey || q.type === k || !["scale","section"].includes(k)).map(([k,v])=>`<option value="${k}" ${q.type===k?"selected":""}>${v}</option>`).join("")}
+            ${Object.entries(TYPE_LABEL).filter(([k]) => survey || q.type === k || !["scale","section","matrix"].includes(k)).map(([k,v])=>`<option value="${k}" ${q.type===k?"selected":""}>${v}</option>`).join("")}
           </select>
           <button class="btn sm" data-act="up" ${i===0?"disabled":""}>↑</button>
           <button class="btn sm" data-act="down" ${i===bank.questions.length-1?"disabled":""}>↓</button>
@@ -1376,6 +1408,17 @@ function renderBank(){
           <div><div class="hint">最高分</div><input type="text" inputmode="numeric" data-opt="1" value="${esc(q.options[1])}"></div>
           <div><div class="hint">最低分說明</div><input type="text" data-opt="2" value="${esc(q.options[2]||"")}" placeholder="例：非常不滿意"></div>
           <div><div class="hint">最高分說明</div><input type="text" data-opt="3" value="${esc(q.options[3]||"")}" placeholder="例：非常滿意"></div></div>`
+      : q.type === "matrix" ? `<div class="hint" style="margin:10px 0 4px">評分項目（一行一個，例如「BA01 基本身體清潔」）</div>
+        <textarea data-k="mrows" rows="${Math.min(12, q.options.length + 1)}">${esc(q.options.join("\n"))}</textarea>
+        <div class="grid2" style="margin-top:8px">
+          <div><div class="hint">最低分</div><input type="text" inputmode="numeric" data-mx="lo" value="${q.matrix.lo}"></div>
+          <div><div class="hint">最高分</div><input type="text" inputmode="numeric" data-mx="hi" value="${q.matrix.hi}"></div>
+          <div><div class="hint">最低分說明</div><input type="text" data-mx="loLabel" value="${esc(q.matrix.loLabel)}" placeholder="例：沒服務過"></div>
+          <div><div class="hint">最高分說明</div><input type="text" data-mx="hiLabel" value="${esc(q.matrix.hiLabel)}" placeholder="例：非常困難"></div>
+          <div><div class="hint">每列後面的勾選欄（留空＝不顯示）</div><input type="text" data-mx="check" value="${esc(q.matrix.check)}" placeholder="例：希望加強課程"></div>
+          <div style="display:flex;align-items:flex-end"><label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-mx="skipLo" ${q.matrix.skipLo?"checked":""} style="accent-color:var(--brand)"> 最低分代表「沒做過」，不列入平均</label></div>
+        </div>
+        <div class="hint" style="margin-top:6px">勾「必填」時，每一列都要評分才能交卷。</div>`
       : q.type === "text" ? `<div class="hint" style="margin:10px 0 0">問答題：作答者自行輸入文字回答，不計分，內容會記錄在作答紀錄。</div>` : `
       <div class="hint" style="margin:10px 0 6px">${survey ? `選項${q.type==="multi"?"（作答者可多選）":""}` : `選項（勾選正確答案${q.type==="multi"?"，可多選":""}）`}</div>
       <div class="opts">
@@ -1401,6 +1444,9 @@ function renderBank(){
     const i = +box.dataset.i, q = bank.questions[i];
     box.querySelector('[data-k="text"]').oninput = e => { q.text = e.target.value; markDirty(); };
     const ex = box.querySelector('[data-k="explain"]'); if(ex) ex.oninput = e => { q.explain = e.target.value; markDirty(); };
+    const mr = box.querySelector('[data-k="mrows"]'); if(mr) mr.oninput = e => { q.options = e.target.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean); markDirty(); };
+    box.querySelectorAll("[data-mx]").forEach(inp => inp.oninput = inp.onchange = e => {
+      const k = inp.dataset.mx; q.matrix[k] = k === "skipLo" ? e.target.checked : (k === "lo" || k === "hi") ? parseInt(e.target.value) : e.target.value; markDirty(); });
     const ot = box.querySelector('[data-k="other"]'); if(ot) ot.onchange = e => { q.other = e.target.checked; markDirty(); renderBank(); };
     const pr = box.querySelector('[data-k="pre"]'); if(pr) pr.onchange = e => { q.pre = e.target.checked; markDirty(); renderBank(); };
     box.querySelector('[data-k="required"]').onchange = e => { q.required = e.target.checked; markDirty(); };
@@ -1409,7 +1455,8 @@ function renderBank(){
       q.type = e.target.value;
       if(q.type==="text" || q.type==="section"){ q.options = []; q.answer = []; if(q.type==="section") q.required = false; }
       else if(q.type==="scale"){ q.options = ["1","5","非常不滿意","非常滿意"]; q.answer = []; }
-      else if(["text","scale","section"].includes(was)){ q.options = q.type==="tf" ? ["是","否"] : ["","","",""]; q.answer = [0]; }
+      else if(q.type==="matrix"){ q.options = was === "single" || was === "multi" ? q.options.filter(Boolean) : []; if(!q.options.length) q.options = ["項目一","項目二"]; q.answer = []; q.matrix = {lo:1, hi:5, loLabel:"", hiLabel:"", check:"", skipLo:false}; }
+      else if(["text","scale","section","matrix"].includes(was)){ q.options = q.type==="tf" ? ["是","否"] : ["","","",""]; q.answer = [0]; }
       else if(q.type==="tf"){ q.options = ["是","否"]; q.answer = [q.answer[0]===1?1:0]; }
       else if(q.type==="single"){ q.answer = q.answer.length ? [q.answer[0]] : [0]; }
       markDirty(); renderBank();
@@ -1700,6 +1747,17 @@ function buildStats(quiz, questions, records, roster){
     if(q.type === "section") return it;
     const vals = withData.map(r => ({ r, v: r.answers[q.id] })).filter(x => x.v !== undefined && x.v !== null && !(Array.isArray(x.v) && !x.v.length) && x.v !== "");
     it.n = vals.length;
+    if(q.type === "matrix"){
+      const m = q.matrix;
+      it.rows = q.options.map((o, k) => {
+        const all = vals.map(x => x.v && x.v.v ? x.v.v[k] : null).filter(v => v !== null && v !== undefined);
+        const used = m.skipLo ? all.filter(v => v !== m.lo) : all;
+        return { o, n: all.length, skip: all.length - used.length, avg: used.length ? Math.round(used.reduce((a, b) => a + b, 0) / used.length * 100) / 100 : null,
+          dist: Array.from({length: m.hi - m.lo + 1}, (_, j) => ({ v: m.lo + j, c: all.filter(v => v === m.lo + j).length })),
+          checks: vals.filter(x => x.v && (x.v.c || []).includes(k)).length };
+      });
+      return it;
+    }
     if(q.type === "scale"){
       const lo = +q.options[0] || 1, hi = +q.options[1] || 5;
       it.lo = lo; it.hi = hi; it.dist = Array.from({length: hi - lo + 1}, (_, k) => ({ v: lo + k, c: vals.filter(x => +x.v === lo + k).length }));
@@ -1741,7 +1799,18 @@ function renderStats(){
     no++;
     const head = `<div class="between"><b>${no}. ${esc(q.text)}</b><span class="hint">${TYPE_LABEL[q.type]}｜${it.n} 人回答</span></div>`;
     let body = "";
-    if(q.type === "scale") body = `<div style="margin:6px 0"><span class="avg">${it.avg ?? "—"}</span> <span class="hint">平均分數（${it.lo}～${it.hi} 分）</span></div><table>` +
+    if(q.type === "matrix"){
+      const m = q.matrix, top = it.rows.slice().sort((a, b) => b.checks - a.checks).filter(r => r.checks).slice(0, 5);
+      const hard = it.rows.filter(r => r.avg !== null).sort((a, b) => b.avg - a.avg).slice(0, 5);
+      body = `<div class="hint" style="margin:6px 0">${m.lo}～${m.hi} 分${m.hiLabel ? "（" + m.hi + "＝" + esc(m.hiLabel) + "）" : ""}${m.skipLo ? `；選 ${m.lo}（${esc(m.loLabel || "沒做過")}）的人不列入平均` : ""}</div>
+        <div class="row" style="gap:20px;align-items:flex-start;margin:8px 0">
+          <div style="flex:1;min-width:220px"><b style="font-size:14px">平均分數最高 5 項</b>${hard.map((r, i) => `<div style="font-size:14px">${i + 1}. ${esc(r.o)}　<b>${r.avg}</b></div>`).join("") || '<div class="hint">—</div>'}</div>
+          ${m.check ? `<div style="flex:1;min-width:220px"><b style="font-size:14px">「${esc(m.check)}」最多 5 項</b>${top.map((r, i) => `<div style="font-size:14px">${i + 1}. ${esc(r.o)}　<b>${r.checks}</b> 人（${pct(r.checks, it.n)}%）</div>`).join("") || '<div class="hint">—</div>'}</div>` : ""}
+        </div>
+        <div style="overflow-x:auto"><table><tr><th>項目</th><th>平均</th>${m.skipLo ? `<th>${esc(m.loLabel || "沒做過")}</th>` : ""}${it.rows[0] ? it.rows[0].dist.filter(d => !(m.skipLo && d.v === m.lo)).map(d => `<th>${d.v}</th>`).join("") : ""}${m.check ? `<th>${esc(m.check)}</th>` : ""}</tr>` +
+        it.rows.map(r => `<tr><td>${esc(r.o)}</td><td><b>${r.avg ?? "—"}</b></td>${m.skipLo ? `<td class="hint">${r.skip}</td>` : ""}${r.dist.filter(d => !(m.skipLo && d.v === m.lo)).map(d => `<td>${d.c || '<span class="hint">0</span>'}</td>`).join("")}${m.check ? `<td><b>${r.checks}</b> <span class="hint">${pct(r.checks, it.n)}%</span></td>` : ""}</tr>`).join("") + `</table></div>`;
+    }
+    else if(q.type === "scale") body = `<div style="margin:6px 0"><span class="avg">${it.avg ?? "—"}</span> <span class="hint">平均分數（${it.lo}～${it.hi} 分）</span></div><table>` +
       it.dist.slice().reverse().map(d => `<tr><td style="width:60px">${d.v} 分</td><td style="width:60%"><div class="bar"><i style="width:${pct(d.c, it.n)}%"></i></div></td><td>${d.c} 人</td><td class="hint">${pct(d.c, it.n)}%</td></tr>`).join("") + `</table>`;
     else if(q.type === "text") body = it.texts.length ? `<div style="max-height:320px;overflow:auto;margin-top:8px">${it.texts.map(t => `<div class="anstext" style="margin-bottom:6px">${esc(t.text)} <span class="hint">— ${esc(t.name)}</span></div>`).join("")}</div>` : `<div class="hint" style="margin-top:6px">沒有人填寫</div>`;
     else body = `<table style="margin-top:6px">` + it.counts.map(c => `<tr><td>${esc(c.o)}</td><td style="width:40%"><div class="bar"><i style="width:${pct(c.c, it.n)}%"></i></div></td><td>${c.c} 人</td><td class="hint">${pct(c.c, it.n)}%</td></tr>`).join("") + `</table>` +
@@ -1759,6 +1828,8 @@ $("#btnStatsCsv").onclick = () => {
   stats.items.forEach(it => {
     const q = it.q; if(q.type === "section"){ rows.push(["", "【" + q.text + "】", "說明區段", "", "", "", ""]); return; }
     no++;
+    if(q.type === "matrix"){ const m = q.matrix; rows.push([no, q.text, "矩陣量表", "項目", "評分人數", m.check ? m.check + "（人數）" : "", "平均分數" + (m.skipLo ? `（不含 ${m.lo} 分）` : "")]);
+      it.rows.forEach(r => rows.push(["", "", "", r.o, r.n, m.check ? r.checks : "", r.avg ?? ""])); return; }
     if(q.type === "scale"){ rows.push([no, q.text, "量表題", "平均", it.n, "", it.avg ?? ""]); it.dist.forEach(d => rows.push(["", "", "", d.v + " 分", d.c, it.n ? Math.round(d.c / it.n * 100) + "%" : "", ""])); }
     else if(q.type === "text"){ rows.push([no, q.text, "問答題", "", it.n, "", ""]); it.texts.forEach(t => rows.push(["", "", "", t.text, "", "", ""])); }
     else { rows.push([no, q.text, TYPE_LABEL[q.type], "", it.n, "", ""]); it.counts.forEach(c => rows.push(["", "", "", c.o, c.c, it.n ? Math.round(c.c / it.n * 100) + "%" : "", ""]));
@@ -1769,9 +1840,11 @@ $("#btnStatsCsv").onclick = () => {
 $("#btnStatsRaw").onclick = () => {
   if(!stats) return;
   const qs = stats.items.filter(it => it.q.type !== "section").map(it => it.q);
+  const cols = []; qs.forEach(q => { if(q.type === "matrix") q.options.forEach((o, k) => { cols.push({ q, k, label: o }); if(q.matrix.check) cols.push({ q, k, label: o + "-" + q.matrix.check, chk: true }); }); else cols.push({ q, label: q.text }); });
+  const cell = (c, a) => { const v = a[c.q.id]; if(c.q.type !== "matrix") return val(c.q, v, a); if(!v) return ""; return c.chk ? ((v.c || []).includes(c.k) ? "V" : "") : (v.v && v.v[c.k] !== null && v.v[c.k] !== undefined ? v.v[c.k] : ""); };
   const val = (q, v, a) => v === undefined || v === null ? "" : q.type === "scale" || q.type === "text" ? v : (v || []).map(k => k === q.options.length ? "其他：" + (a[q.id + "__other"] || "") : q.options[k]).join("、");
-  const rows = [["姓名","身分證字號","單位","送出時間"].concat(qs.map(q => q.text))].concat(
-    stats.withData.map(r => [r.name, r.idno || "", r.unit || "", r.submitAt].concat(qs.map(q => val(q, r.answers[q.id], r.answers)))));
+  const rows = [["姓名","身分證字號","單位","送出時間"].concat(cols.map(c => c.label))].concat(
+    stats.withData.map(r => [r.name, r.idno || "", r.unit || "", r.submitAt].concat(cols.map(c => cell(c, r.answers)))));
   download(`回覆明細_${stats.quiz.title}_${stamp()}.csv`, toCSV(rows), "text/csv");
 };
 
@@ -1779,13 +1852,13 @@ $("#btnStatsRaw").onclick = () => {
 function questionsCSV(){
   const maxOpt = Math.max(2, ...bank.questions.map(q=>q.options.length));
   const head = ["題號","題型","題目"];
-  for(let i=0;i<maxOpt;i++) head.push("選項" + LETTERS[i]);
+  for(let i=0;i<maxOpt;i++) head.push("選項" + (LETTERS[i] || (i+1)));
   head.push("正確答案","解析","必填","前測","其他選項");
   const rows = [head];
   bank.questions.forEach((q,i)=>{
     const r = [i+1, TYPE_LABEL[q.type], q.text];
     for(let k=0;k<maxOpt;k++) r.push(q.options[k] ?? "");
-    r.push(NOSCORE(bank.kind) || ["text","scale","section"].includes(q.type) ? "" : q.answer.map(a=>LETTERS[a]).join(""), q.explain||"", q.required ? "是" : "否", q.pre ? "是" : "", q.other ? "是" : "");
+    r.push(q.type === "matrix" ? matrixStr(q.matrix) : NOSCORE(bank.kind) || ["text","scale","section"].includes(q.type) ? "" : q.answer.map(a=>LETTERS[a]).join(""), q.explain||"", q.required ? "是" : "否", q.pre ? "是" : "", q.other ? "是" : "");
     rows.push(r);
   });
   return toCSV(rows);
@@ -1821,13 +1894,14 @@ function parseQCSV(t){
   const rows = parseCSVRows(t), h = rows.shift().map(x=>x.trim());
   const iType=h.indexOf("題型"), iText=h.indexOf("題目"), iAns=h.indexOf("正確答案"), iExp=h.indexOf("解析") >= 0 ? h.indexOf("解析") : h.indexOf("題目說明"), iReq=h.indexOf("必填"), iPre=h.indexOf("前測"), iOther=h.indexOf("其他選項");
   const optCols = h.map((x,i)=>/^選項/.test(x)?i:-1).filter(i=>i>=0);
-  const typeMap = {"單選題":"single","複選題":"multi","是非題":"tf","問答題":"text","量表題":"scale","說明區段":"section","說明":"section"};
+  const typeMap = {"單選題":"single","複選題":"multi","是非題":"tf","問答題":"text","量表題":"scale","說明區段":"section","說明":"section","矩陣量表":"matrix"};
   return rows.map(r=>{
     const type = typeMap[(r[iType]||"").trim()] || "single";
     const required = iReq >= 0 && (r[iReq]||"").trim() === "是";
     const explain = iExp>=0 ? (r[iExp]||"") : "";
     const pre = iPre >= 0 && (r[iPre]||"").trim() === "是";
     if(type === "text" || type === "section") return { type, text: r[iText]||"", options: [], answer: [], explain, required: type === "text" && required, pre };
+    if(type === "matrix") return { type, text: r[iText]||"", options: optCols.map(i => (r[i]||"").trim()).filter(Boolean), answer: [], explain, required, pre: false, matrix: parseMatrix(r[iAns]) };
     if(type === "scale"){ const o = optCols.slice(0, 4).map(i => (r[i]||"").trim()); return { type, text: r[iText]||"", options: [o[0]||"1", o[1]||"5", o[2]||"", o[3]||""], answer: [], explain, required, pre }; }
     const options = optCols.map(i=>(r[i]||"").trim()).filter(Boolean);
     const answer = (r[iAns]||"A").toUpperCase().replace(/[^A-T]/g,"").split("").map(L=>LETTERS.indexOf(L)).filter(x=>x<options.length);
