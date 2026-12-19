@@ -234,7 +234,7 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
       <div class="ck-notes hidden" id="rOutro" style="margin:16px 0 0"></div>
       <div class="row" style="margin-top:16px">
         <span class="hint" style="color:var(--ok)">✓ 成績已送出</span>
-        <button class="btn primary" id="btnAgain" style="margin-left:auto">下一位作答</button>
+        <button class="btn primary" id="btnAgain" style="margin-left:auto">重新作答</button>
       </div>
       <div class="review" id="rReview"></div>
     </div>
@@ -889,7 +889,7 @@ function showResult(r){
 }
 
 $("#btnAgain").onclick = () => {
-  S = null; $("#inName").value = ""; $("#inIdno").value = ""; $("#inUnit").value = ""; $("#inUnitSel").value = "";
+  S = null;   // 重新作答：保留剛才填的姓名、單位、身分證字號
   $("#vResult").classList.add("hidden"); $("#vLogin").classList.remove("hidden");
   if(!token) $("#adminEntry").classList.remove("hidden");
   loadList(); $("#inName").focus();
