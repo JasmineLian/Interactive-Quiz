@@ -1333,7 +1333,10 @@ function buildProgress(rosterList, records, pass, mode){
   });
   const hasScore = a => a.score !== null && a.score !== undefined;
   const rank = { "未作答":0, "未做後測":1, "未達標":2, "已達標":3, "已完成":3 };
-  rows.forEach(r => {
+  const exMap = {};
+  extra.forEach(rec => { const k = norm(rec.name) + "|" + norm(rec.unit); (exMap[k] = exMap[k] || { name: rec.name, unit: rec.unit, attempts: [] }).attempts.push(rec); });
+  const extraRows = Object.values(exMap);
+  rows.concat(extraRows).forEach(r => {
     r.attempts.sort((a,b) => String(a.submitAt).localeCompare(String(b.submitAt)));
     r.last = r.attempts.length ? r.attempts[r.attempts.length - 1].submitAt : "";
     if(mode === "prepost"){
@@ -1353,7 +1356,8 @@ function buildProgress(rosterList, records, pass, mode){
   });
   function scored(list){ return list.length ? Math.max(...list.map(a => a.score)) : null; }
   rows.sort((a,b) => rank[a.status] - rank[b.status]);
-  return { rows, extra, pass, mode };
+  extraRows.sort((a,b) => rank[a.status] - rank[b.status] || String(b.last).localeCompare(String(a.last)));
+  return { rows, extra, extraRows, pass, mode };
 }
 const PF = {
   "未作答": r => r.status === "未作答",
@@ -1365,11 +1369,11 @@ const PF = {
 };
 const avg = a => a.length ? Math.round(a.reduce((x,y) => x + y, 0) / a.length * 10) / 10 : null;
 function renderProgress2(){
-  const { rows, extra, pass, mode } = prog;
+  const { rows, extraRows, pass, mode } = prog;
   const n = k => rows.filter(PF[k]).length;
   const pct = k => rows.length ? Math.round(n(k) / rows.length * 100) : 0;
   let sub;
-  if(!rows.length) sub = `這份${mode === "survey" ? "問卷" : "測驗"}還沒有應作答名單，請先到「編輯」上傳名單。`;
+  if(!rows.length) sub = `這份${mode === "survey" ? "問卷" : "測驗"}還沒有應作答名單（可到「編輯」上傳）；下方列出所有作答者。`;
   else if(mode === "survey") sub = `應填寫 ${rows.length} 人｜已完成 ${n("已完成")} 人（${pct("已完成")}%）`;
   else if(mode === "prepost"){
     const both = rows.filter(r => r.gain !== null);
@@ -1396,17 +1400,27 @@ function renderProgress2(){
   $("#progTable").innerHTML = !rows.length ? "" : !list.length ? `<tr><td class="empty">沒有符合的人</td></tr>` :
     `<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>` + list.map(r => `<tr>
       <td>${esc(r.name)}</td><td>${esc(maskId(r.idno)) || dash}</td>${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("");
-  $("#progExtra").innerHTML = extra.length ? `<div class="hint">另有 ${extra.length} 筆作答者不在名單中（可能是姓名打錯或名單外人員）：${
-    [...new Set(extra.map(r => r.name + (r.unit ? `（${r.unit}）` : "")))].map(esc).join("、")}</div>` : "";
+  // 名單外作答者：可以作答，另外統計
+  const ex = extraRows || [], exN = k => ex.filter(PF[k]).length;
+  const exSum = mode === "survey" ? `已完成 ${ex.length} 人` : `已達標 ${exN("已達標")} 人｜未達標 ${exN("未達標")} 人` + (mode === "prepost" ? `｜只做前測 ${exN("未做後測")} 人` : "");
+  $("#progExtra").innerHTML = !ex.length ? "" : `
+    <h3 style="margin:22px 0 4px">${rows.length ? "名單外作答者" : "作答者（尚未上傳名單）"}（${ex.length} 人）</h3>
+    <p class="hint" style="margin:0 0 10px">${exSum}${rows.length ? "　可能是名單外人員，或姓名打錯而沒對上名單" : ""}</p>
+    <div style="overflow-x:auto"><table><tr>${head.map((h,i) => `<th>${i === 1 ? "單位" : h}</th>`).join("")}</tr>` + ex.map(r => `<tr>
+      <td>${esc(r.name)}</td><td>${esc(r.unit) || dash}</td>${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("") + `</table></div>`;
 }
 $("#lnkProgBack").onclick = e => { e.preventDefault(); showBankHome(); };
 $("#btnProgReload").onclick = () => prog && openProgress(prog.quiz);
 $("#btnProgCsv").onclick = () => {
-  if(!prog || !prog.rows.length){ toast("沒有名單資料"); return; }
+  const ex = prog ? prog.extraRows || [] : [];
+  if(!prog || (!prog.rows.length && !ex.length)){ toast("沒有資料"); return; }
   const t = prog.quiz.title, m = prog.mode, v = x => x === null || x === undefined ? "" : x;
-  const rows = m === "survey" ? [["問卷名稱","姓名","身分證字號","狀態","填寫次數","最後送出時間"]].concat(prog.rows.map(r => [t, r.name, r.idno, r.status, r.count, r.last]))
-    : m === "prepost" ? [["測驗名稱","姓名","身分證字號","狀態","前測分數","後測最高分","進步分數","後測次數","最後交卷時間"]].concat(prog.rows.map(r => [t, r.name, r.idno, r.status, r.preDone ? v(r.pre) : "未做", v(r.best), v(r.gain), r.count, r.last]))
-    : [["測驗名稱","姓名","身分證字號","狀態","最高分","作答次數","最後交卷時間"]].concat(prog.rows.map(r => [t, r.name, r.idno, r.status, v(r.best), r.count, r.last]));
+  const head = m === "survey" ? ["問卷名稱","名單","姓名","身分證字號","單位","狀態","填寫次數","最後送出時間"]
+    : m === "prepost" ? ["測驗名稱","名單","姓名","身分證字號","單位","狀態","前測分數","後測最高分","進步分數","後測次數","最後交卷時間"]
+    : ["測驗名稱","名單","姓名","身分證字號","單位","狀態","最高分","作答次數","最後交卷時間"];
+  const line = (r, inList) => [t, inList ? "名單內" : "名單外", r.name, inList ? r.idno : "", inList ? "" : r.unit, r.status].concat(
+    m === "survey" ? [r.count, r.last] : m === "prepost" ? [r.preDone ? v(r.pre) : "未做", v(r.best), v(r.gain), r.count, r.last] : [v(r.best), r.count, r.last]);
+  const rows = [head].concat(prog.rows.map(r => line(r, true)), ex.map(r => line(r, false)));
   download(`完成狀況_${t}_${stamp()}.csv`, toCSV(rows), "text/csv");
 };
 
