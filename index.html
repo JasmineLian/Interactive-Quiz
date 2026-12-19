@@ -161,11 +161,18 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
           <label class="f" for="inQuiz" style="margin-top:0">測驗</label>
           <select id="inQuiz"></select>
         </div>
-        <label class="f" for="inName">姓名</label>
+        <label class="f" for="inName" id="lblName">姓名</label>
         <input type="text" id="inName" placeholder="請輸入姓名" maxlength="50">
+        <div id="unitBox">
         <label class="f" for="inUnit" id="lblUnit">單位</label>
         <select id="inUnitSel"></select>
         <input type="text" id="inUnit" class="hidden" placeholder="請輸入單位名稱" maxlength="50" style="margin-top:8px">
+        </div>
+        <div id="idBox" class="hidden">
+        <label class="f" for="inIdno">身分證字號<span class="req">＊</span></label>
+        <input type="text" id="inIdno" maxlength="12" placeholder="例：A123456789" style="text-transform:uppercase" autocapitalize="characters">
+        <div class="hint" style="margin-top:4px">請務必填寫正確；英文字母大寫，不要有空白。</div>
+        </div>
         <label class="f">登入時間</label>
         <div id="nowClock" class="hint" style="font-size:15px;color:var(--ink)"></div>
         <div class="err" id="loginErr"></div>
@@ -177,7 +184,7 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
     <div class="hidden" id="vQuiz">
       <div class="meta">
         <span>姓名 <b id="mName"></b> <a href="#" id="lnkEditName" style="color:var(--brand);font-size:13px">修改</a></span>
-        <span>單位 <b id="mUnit"></b></span>
+        <span><span id="mUnitLbl">單位</span> <b id="mUnit"></b></span>
         <span>登入 <b id="mLogin"></b></span>
         <span>已用時間 <b id="mElapsed">00:00</b></span>
       </div>
@@ -334,6 +341,12 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
           <label><input type="checkbox" id="setOpen" style="accent-color:var(--brand)"> <span id="setOpenLabel">開放作答</span></label>
           <label id="postOpenWrap"><input type="checkbox" id="setPostOpen" style="accent-color:var(--brand)"> 開放後測</label>
         </div>
+        <label class="f">作答者登入要填（姓名一定要填）</label>
+        <div class="stage-row" style="margin-top:2px">
+          <label><input type="checkbox" id="setAskUnit" style="accent-color:var(--brand)"> 單位</label>
+          <label><input type="checkbox" id="setAskId" style="accent-color:var(--brand)"> 身分證字號</label>
+        </div>
+        <div class="hint" style="margin-top:4px">勾選身分證字號時，完成狀況與簽到表會用身分證字號比對名單，最準確。</div>
         <div id="scoreBox">
         <label class="f" for="setPass">及格（達標）分數</label>
         <input type="text" id="setPass" inputmode="numeric" style="max-width:120px">
@@ -442,6 +455,18 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
         <label class="f" for="ckNotes">簽到注意事項</label>
         <textarea id="ckNotes" rows="12" placeholder="例：&#10;📘 課程資訊&#10;課程名稱：……&#10;上課日期：……&#10;&#10;⏰ 簽到時間&#10;上午上課簽到：9:30 - 10:15&#10;中午下課簽退：12:00 - 13:00&#10;&#10;🔶 重點&#10;學員必須完成簽到與簽退，共二次……"></textarea>
         <div class="hint" style="margin-top:4px">可直接按 Enter 換行，也可以貼上表情符號。</div>
+        <div id="ckRosterBox" class="hidden" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line)">
+          <div class="between">
+            <div><b>應簽到名單</b><p class="sub" style="margin:0" id="ckRosterSub">尚未上傳名單</p></div>
+            <div class="row">
+              <button class="btn sm" id="ckBtnRosterUpload">上傳 Excel／CSV</button>
+              <button class="btn sm" id="ckBtnRosterPaste">貼上名單</button>
+              <button class="btn sm" id="ckBtnRosterView">查看名單</button>
+              <button class="btn sm danger" id="ckBtnRosterClear">清空</button>
+            </div>
+          </div>
+          <div class="hint" style="margin-top:6px">欄位為「姓名」「身分證字號」，上傳後直接儲存。不在名單的人一樣可以簽到，會在簽到名單標示「名單外」。沒上傳名單時，會沿用關聯測驗的名單。</div>
+        </div>
         <div id="ckLinkBox" class="hidden">
           <label class="f">簽到專屬連結</label>
           <div class="row" style="flex-wrap:nowrap">
@@ -605,10 +630,18 @@ function refreshPick(){
     setHeaderTitle(qs.length === 1 ? qLabel(qs[0]) : fixedQuiz && qs.length ? qs[0].title : "互動問答測驗");
     if(!qs.length){ notice("目前沒有開放的測驗，請洽管理員", true); $("#btnStart").disabled = true; return; }
   }
+  setIdMode(q);
   notice(q ? "" : "請選擇測驗");
   $("#btnStart").disabled = !q;
 }
 $("#inQuiz").onchange = refreshPick;
+const askUnitOf = q => !q || q.askUnit !== false, askIdOf = q => !!(q && q.askId);
+function setIdMode(q){
+  const on = askIdOf(q);
+  $("#unitBox").classList.toggle("hidden", !askUnitOf(q)); $("#idBox").classList.toggle("hidden", !on);
+  $("#lblName").innerHTML = on ? '姓名（本名）<span class="req">＊</span>' : "姓名";
+  $("#inName").placeholder = on ? "請輸入本名" : "請輸入姓名";
+}
 
 async function loadList(){
   $("#btnStart").disabled = true;
@@ -634,10 +667,12 @@ $("#loginForm").addEventListener("submit", async e => {
   if(!meta) return;
   const [quizId, stage] = ($("#inQuiz").value || "|").split("|");
   const locked = meta.unitsLocked && (meta.units||[]).length;
-  const name = $("#inName").value.trim(), unit = currentUnit();
+  const entry = pickList().find(x => qKey(x) === $("#inQuiz").value), byId = askIdOf(entry), askUnit = askUnitOf(entry);
+  const name = $("#inName").value.trim(), unit = askUnit ? currentUnit() : "", idno = byId ? normIdNo($("#inIdno").value) : "";
   if(!quizId){ $("#loginErr").textContent = "請選擇測驗"; return; }
   if(!name){ $("#loginErr").textContent = "請輸入姓名"; $("#inName").focus(); return; }
-  if(!unit){ $("#loginErr").textContent = "請選擇或輸入單位"; return; }
+  if(byId && !idno){ $("#loginErr").textContent = "身分證字號格式不正確，請再確認一次"; $("#inIdno").focus(); return; }
+  if(askUnit && !unit){ $("#loginErr").textContent = "請選擇或輸入單位"; return; }
   $("#loginErr").textContent = "";
   $("#btnStart").disabled = true; notice("題目載入中…");
   let quiz;
@@ -645,9 +680,9 @@ $("#loginForm").addEventListener("submit", async e => {
   catch(err){ $("#loginErr").textContent = err.message; $("#btnStart").disabled = false; refreshPick(); return; }
   if(!quiz.questions.length){ $("#loginErr").textContent = "這份測驗沒有題目"; refreshPick(); return; }
   const now = new Date();
-  S = { quizId, stage: quiz.stage || "", kind: quiz.kind || "exam", title: qLabel(quiz), name, unit, loginDate: now, loginAt: fmt(now), qs: quiz.questions, ans: quiz.questions.map(q => q.type === "text" ? "" : []), cur: 0, showMiss: false };
+  S = { quizId, stage: quiz.stage || "", kind: quiz.kind || "exam", title: qLabel(quiz), byId, askUnit, idno, name, unit, loginDate: now, loginAt: fmt(now), qs: quiz.questions, ans: quiz.questions.map(q => q.type === "text" ? "" : []), cur: 0, showMiss: false };
   setHeaderTitle(S.title);
-  $("#mName").textContent = name; $("#mUnit").textContent = unit; $("#mLogin").textContent = S.loginAt;
+  $("#mName").textContent = name; setMetaWho(); $("#mLogin").textContent = S.loginAt;
   $("#vLogin").classList.add("hidden"); $("#adminEntry").classList.add("hidden"); $("#vQuiz").classList.remove("hidden");
   clearInterval(tick);
   tick = setInterval(()=>{ $("#mElapsed").textContent = fmtDur(Math.floor((Date.now()-S.loginDate)/1000)); }, 1000);
@@ -690,6 +725,12 @@ function renderQ(){
   $("#btnNext").disabled = S.cur === n-1;
   renderProgress();
 }
+function setMetaWho(){
+  const lbl = [S.askUnit ? "單位" : "", S.byId ? "身分證字號" : ""].filter(Boolean).join("／");
+  $("#mUnitLbl").textContent = lbl; $("#mUnitLbl").parentElement.classList.toggle("hidden", !lbl);
+  $("#mUnit").textContent = [S.askUnit ? S.unit : "", S.byId ? maskId(S.idno) : ""].filter(Boolean).join("／");
+}
+const whoText = () => [S.askUnit ? S.unit : "", S.byId ? maskId(S.idno) : ""].filter(Boolean).join("／");
 $("#btnPrev").onclick = () => { if(S.cur>0){ S.cur--; renderQ(); } };
 $("#btnNext").onclick = () => { if(S.cur<S.qs.length-1){ S.cur++; renderQ(); } };
 $("#lnkEditName").onclick = e => {
@@ -712,15 +753,20 @@ $("#btnSubmit").onclick = () => {
   const left = S.qs.filter((_,i)=>!isAnswered(i)).length;
   const locked = meta.unitsLocked && (meta.units||[]).length;
   const box = "width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font:inherit";
-  openModal("確認交卷", (left ? `還有 ${left} 題未作答。` : "") + "請確認姓名與單位，交卷後無法修改。",
-    `<label class="f" style="margin-top:0">姓名</label><input type="text" id="cfName" maxlength="50" value="${esc(S.name)}" style="${box}">
-     <label class="f">單位</label>` + (locked
+  const what = ["姓名", S.askUnit ? "單位" : "", S.byId ? "身分證字號" : ""].filter(Boolean).join("、");
+  openModal("確認交卷", (left ? `還有 ${left} 題未作答。` : "") + `請確認${what}，交卷後無法修改。`,
+    `<label class="f" style="margin-top:0">姓名${S.byId ? "（本名）" : ""}</label><input type="text" id="cfName" maxlength="50" value="${esc(S.name)}" style="${box}">` +
+    (S.askUnit ? `<label class="f">單位</label>` + (locked
       ? `<select id="cfUnit">${meta.units.map(u=>`<option value="${esc(u)}" ${u===S.unit?"selected":""}>${esc(u)}</option>`).join("")}</select>`
-      : `<input type="text" id="cfUnit" maxlength="50" value="${esc(S.unit)}" style="${box}">`) + `<div class="err" id="cfErr"></div>`,
+      : `<input type="text" id="cfUnit" maxlength="50" value="${esc(S.unit)}" style="${box}">`) : "") +
+    (S.byId ? `<label class="f">身分證字號</label><input type="text" id="cfId" maxlength="12" value="${esc(S.idno)}" style="${box};text-transform:uppercase">` : "") +
+    `<div class="err" id="cfErr"></div>`,
     [{text:"返回作答"}, {text:"交卷", cls:"primary", fn: () => {
-      const n = $("#cfName").value.trim(), u = $("#cfUnit").value.trim();
-      if(!n || !u){ $("#cfErr").textContent = "姓名與單位不可空白"; return true; }
-      S.name = n; S.unit = u; $("#mName").textContent = n; $("#mUnit").textContent = u;
+      const n = $("#cfName").value.trim(), u = S.askUnit ? $("#cfUnit").value.trim() : "", id = S.byId ? normIdNo($("#cfId").value) : "";
+      if(!n){ $("#cfErr").textContent = "姓名不可空白"; return true; }
+      if(S.askUnit && !u){ $("#cfErr").textContent = "單位不可空白"; return true; }
+      if(S.byId && !id){ $("#cfErr").textContent = "身分證字號格式不正確，請再確認一次"; return true; }
+      S.name = n; S.unit = u; S.idno = id; $("#mName").textContent = n; setMetaWho();
       send();
     }}]);
 };
@@ -728,7 +774,7 @@ $("#btnSubmit").onclick = () => {
 function payload(){
   const answers = {};
   S.qs.forEach((q,i) => { answers[q.id] = S.ans[i]; });
-  return { quizId:S.quizId, stage:S.stage, name:S.name, unit:S.unit, loginAt:S.loginAt, seconds: Math.floor((Date.now()-S.loginDate)/1000), answers };
+  return { quizId:S.quizId, stage:S.stage, name:S.name, unit:S.unit, idno:S.idno, loginAt:S.loginAt, seconds: Math.floor((Date.now()-S.loginDate)/1000), answers };
 }
 async function send(){
   clearInterval(tick);
@@ -779,7 +825,7 @@ function showResult(r){
     $("#rVerdict").className = "verdict " + (r.passed ? "pass" : "fail");
     $("#rVerdict").textContent = r.passed ? "✓ 及格，做得很好！" : "未達及格分數，再複習一下重點吧";
   }
-  $("#rInfo").textContent = `${S.name}（${S.unit}）｜登入 ${S.loginAt}｜交卷 ${r.submitAt}｜用時 ${fmtDur(S.payload.seconds)}`;
+  $("#rInfo").textContent = `${S.name}${whoText() ? `（${whoText()}）` : ""}｜登入 ${S.loginAt}｜交卷 ${r.submitAt}｜用時 ${fmtDur(S.payload.seconds)}`;
   const tagOf = it => it.type === "text"
     ? `<span class="tag neu" style="flex-shrink:0;margin-top:2px">${it.answered ? "已作答" : "未作答"}</span>`
     : `<span class="tag ${it.ok?"ok":"bad"}" style="flex-shrink:0;margin-top:2px">${it.ok?"正確":"錯誤"}</span>`;
@@ -815,7 +861,7 @@ function showResult(r){
 }
 
 $("#btnAgain").onclick = () => {
-  S = null; $("#inName").value = ""; $("#inUnit").value = ""; $("#inUnitSel").value = "";
+  S = null; $("#inName").value = ""; $("#inIdno").value = ""; $("#inUnit").value = ""; $("#inUnitSel").value = "";
   $("#vResult").classList.add("hidden"); $("#vLogin").classList.remove("hidden");
   if(!token) $("#adminEntry").classList.remove("hidden");
   loadList(); $("#inName").focus();
@@ -901,13 +947,13 @@ function renderRecords(){
   if(!list.length){ t.innerHTML = `<tr><td class="empty">還沒有人作答</td></tr>`; return; }
   t.innerHTML = `<tr><th>測驗</th><th>姓名</th><th>單位</th><th>登入時間</th><th>交卷時間</th><th>用時</th><th>分數</th><th>問答</th><th></th></tr>` +
     list.slice().reverse().map(r=>`<tr>
-      <td>${esc(r.title)}</td><td>${esc(r.name)}</td><td>${esc(r.unit)}</td><td>${esc(r.loginAt)}</td><td>${esc(r.submitAt)}</td><td>${fmtDur(r.seconds)}</td>
+      <td>${esc(r.title)}</td><td>${esc(r.name)}</td><td>${[esc(r.unit), esc(maskId(r.idno))].filter(Boolean).join("<br>") || '<span class="hint">—</span>'}</td><td>${esc(r.loginAt)}</td><td>${esc(r.submitAt)}</td><td>${fmtDur(r.seconds)}</td>
       <td>${r.score === null ? '<span class="hint">不計分</span>' : `<b style="color:${r.passed?"var(--ok)":"var(--bad)"}">${r.score}</b> <span class="hint">(${r.correct}/${r.total})</span>`}</td>
       <td>${r.textLog ? `<button class="btn sm" data-txt="${esc(r.id)}">查看</button>` : '<span class="hint">—</span>'}</td>
       <td><button class="btn sm danger" data-del="${esc(r.id)}">刪除</button></td></tr>`).join("");
   $$("[data-txt]").forEach(b => b.onclick = () => {
     const r = records.find(x=>x.id===b.dataset.txt);
-    openModal(`${r.name}（${r.unit}）的${r.score === null && !r.total ? "回答" : "問答"}內容`, `${r.title}｜交卷 ${r.submitAt}`, `<div class="anstext" style="max-height:60vh;overflow:auto">${esc(r.textLog)}</div>`, [{text:"關閉"}]);
+    openModal(`${r.name}（${r.unit || maskId(r.idno)}）的${r.score === null && !r.total ? "回答" : "問答"}內容`, `${r.title}｜交卷 ${r.submitAt}`, `<div class="anstext" style="max-height:60vh;overflow:auto">${esc(r.textLog)}</div>`, [{text:"關閉"}]);
   });
   $$("[data-del]").forEach(b => b.onclick = () => confirmBox("刪除紀錄", "確定刪除這筆作答紀錄？", "刪除", async ()=>{
     try{ await api("deleteRecords", {ids:[b.dataset.del]}); records = records.filter(r=>r.id!==b.dataset.del); renderRecords(); toast("已刪除"); }
@@ -923,8 +969,8 @@ $("#btnClearRec").onclick = () => { const list = shownRecords(); if(!list.length
   });
 };
 function recordsCSV(list){
-  const rows = [["測驗名稱","階段","姓名","單位","登入時間","交卷時間","作答時間","答對題數","總題數","分數","是否及格","問答內容"]];
-  list.forEach(r => rows.push([r.title, STAGE_LABEL[r.stage] || "", r.name, r.unit, r.loginAt, r.submitAt, fmtDur(r.seconds), r.correct, r.total,
+  const rows = [["測驗名稱","階段","姓名","單位","身分證字號","登入時間","交卷時間","作答時間","答對題數","總題數","分數","是否及格","問答內容"]];
+  list.forEach(r => rows.push([r.title, STAGE_LABEL[r.stage] || "", r.name, r.unit, r.idno || "", r.loginAt, r.submitAt, fmtDur(r.seconds), r.correct, r.total,
     r.score === null ? "" : r.score, r.passed === null ? "不計分" : (r.passed ? "及格" : "未及格"), r.textLog || ""]));
   return toCSV(rows);
 }
@@ -1132,6 +1178,7 @@ function renderBank(){
   $("#setOpenLabel").textContent = pp ? "開放前測" : "開放作答";
   $("#postOpenWrap").classList.toggle("hidden", !pp);
   $("#setPostOpen").checked = !!bank.postOpen;
+  $("#setAskUnit").checked = bank.askUnit !== false; $("#setAskId").checked = !!bank.askId;
   $("#scoreBox").classList.toggle("hidden", survey);
   $("#reviewHint").classList.toggle("hidden", !pp);
   $("#setPass").value = bank.pass ?? 60;
@@ -1218,9 +1265,12 @@ function renderBank(){
 $("#setTitle").oninput = e => { bank.title = e.target.value; $("#editTitle").textContent = e.target.value || "未命名測驗"; markDirty(); };
 $("#setOpen").onchange = e => { bank.open = e.target.checked; markDirty(); };
 $("#setPostOpen").onchange = e => { bank.postOpen = e.target.checked; markDirty(); };
+$("#setAskUnit").onchange = e => { bank.askUnit = e.target.checked; markDirty(); };
+$("#setAskId").onchange = e => { bank.askId = e.target.checked; markDirty(); };
 $("#setKind").onchange = e => { bank.kind = e.target.value; if(bank.kind === "survey"){ bank.prepost = false; bank.postOpen = false; } markDirty(); renderBank(); };
 $("#setPrepost").onchange = e => {
   bank.prepost = e.target.checked;
+  if(bank.prepost){ bank.askId = true; bank.askUnit = false; }   // 前後測預設：姓名＋身分證字號
   if(bank.prepost && !bank.questions.some(q=>q.pre)) bank.questions.forEach((q,i) => { q.pre = i < halfCount(bank.questions.length); });
   if(!bank.prepost) bank.postOpen = false;
   markDirty(); renderBank();
@@ -1232,15 +1282,16 @@ $("#setReview").onchange = e => { bank.reviewMode = e.target.value; markDirty();
 $("#btnAddQ").onclick = () => { bank.questions.push({type:"single", text:"", options:["","","",""], answer:[0], explain:"", required:true}); markDirty(); renderBank(); window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"}); };
 
 /* ---------- 應作答名單 ---------- */
-let roster = [], rosterQuiz = "";
-async function loadRoster(quizId){
-  rosterQuiz = quizId; roster = []; $("#rosterSub").textContent = "載入中…";
+let roster = [], rosterQuiz = "", rosterPfx = "";   // rosterPfx："" = 測驗的名單；"ck" = 簽到表的名單
+const rp = id => rosterPfx ? rosterPfx + id[0].toUpperCase() + id.slice(1) : id;
+async function loadRoster(quizId, pfx){
+  rosterPfx = pfx || ""; rosterQuiz = quizId; roster = []; $("#" + rp("rosterSub")).textContent = "載入中…";
   try{ roster = (await api("getRoster", {quizId})).roster; renderRosterSub(); }
-  catch(e){ $("#rosterSub").textContent = e.message; }
+  catch(e){ $("#" + rp("rosterSub")).textContent = e.message; }
 }
 function renderRosterSub(){
-  $("#rosterSub").textContent = roster.length ? `目前名單 ${roster.length} 人` : "尚未上傳名單";
-  $("#btnRosterView").disabled = !roster.length; $("#btnRosterClear").disabled = !roster.length;
+  $("#" + rp("rosterSub")).textContent = roster.length ? `目前名單 ${roster.length} 人` : "尚未上傳名單";
+  $("#" + rp("btnRosterView")).disabled = !roster.length; $("#" + rp("btnRosterClear")).disabled = !roster.length;
 }
 const ID_RE = /^[A-Z][0-9A-D]\d{8}$/i;
 function parseRosterRows(rows){
@@ -1300,9 +1351,11 @@ $("#btnRosterView").onclick = () => {
   openModal(`應作答名單（${roster.length} 人）`, "",
     `<div style="max-height:60vh;overflow:auto"><table><tr><th>#</th><th>姓名</th><th>身分證字號</th></tr>${roster.map((r,i)=>`<tr><td class="hint">${i+1}</td><td>${esc(r.name)}</td><td>${esc(maskId(r.idno)) || '<span class="hint">—</span>'}</td></tr>`).join("")}</table></div>`, [{text:"關閉"}]);
 };
-$("#btnRosterClear").onclick = () => confirmBox("清空名單", "確定清空這份測驗的應作答名單？", "清空", async ()=>{
+$("#btnRosterClear").onclick = () => confirmBox("清空名單", "確定清空應作答名單？", "清空", async ()=>{
   try{ roster = (await api("saveRoster", {quizId: rosterQuiz, roster: []})).roster; renderRosterSub(); toast("已清空"); }catch(e){ toast(e.message); }
 });
+// 簽到表的名單共用同一套按鈕功能
+["Upload","Paste","View","Clear"].forEach(k => { $("#ckBtnRoster" + k).onclick = () => $("#btnRoster" + k).onclick(); });
 
 /* ---------- 完成狀況 ---------- */
 let prog = null, progFilter = "";
@@ -1325,16 +1378,18 @@ function buildProgress(rosterList, records, pass, mode){
   const rows = rosterList.map(p => ({ name: p.name, idno: p.idno || "", attempts: [] }));
   rows.forEach(r => { (byName[norm(r.name)] = byName[norm(r.name)] || []).push(r); });
   const extra = [];
+  const byId = {};
+  rows.forEach(r => { if(r.idno) byId[r.idno.toUpperCase()] = r; });
   records.forEach(rec => {
-    const c = byName[norm(rec.name)];
-    if(!c){ extra.push(rec); return; }
-    const row = c[0];   // 依姓名比對（作答者只填姓名、單位）
+    // 作答者有填身分證字號就用身分證字號比對，否則用姓名
+    const row = rec.idno ? (byId[rec.idno.toUpperCase()] || (byName[norm(rec.name)] || []).find(r => !r.idno)) : (byName[norm(rec.name)] || [])[0];
+    if(!row){ extra.push(rec); return; }
     row.attempts.push(rec);
   });
   const hasScore = a => a.score !== null && a.score !== undefined;
   const rank = { "未作答":0, "未做後測":1, "未達標":2, "已達標":3, "已完成":3 };
   const exMap = {};
-  extra.forEach(rec => { const k = norm(rec.name) + "|" + norm(rec.unit); (exMap[k] = exMap[k] || { name: rec.name, unit: rec.unit, attempts: [] }).attempts.push(rec); });
+  extra.forEach(rec => { const k = rec.idno || (norm(rec.name) + "|" + norm(rec.unit)); (exMap[k] = exMap[k] || { name: rec.name, unit: rec.unit, idno: rec.idno || "", attempts: [] }).attempts.push(rec); });
   const extraRows = Object.values(exMap);
   rows.concat(extraRows).forEach(r => {
     r.attempts.sort((a,b) => String(a.submitAt).localeCompare(String(b.submitAt)));
@@ -1406,8 +1461,8 @@ function renderProgress2(){
   $("#progExtra").innerHTML = !ex.length ? "" : `
     <h3 style="margin:22px 0 4px">${rows.length ? "名單外作答者" : "作答者（尚未上傳名單）"}（${ex.length} 人）</h3>
     <p class="hint" style="margin:0 0 10px">${exSum}${rows.length ? "　可能是名單外人員，或姓名打錯而沒對上名單" : ""}</p>
-    <div style="overflow-x:auto"><table><tr>${head.map((h,i) => `<th>${i === 1 ? "單位" : h}</th>`).join("")}</tr>` + ex.map(r => `<tr>
-      <td>${esc(r.name)}</td><td>${esc(r.unit) || dash}</td>${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("") + `</table></div>`;
+    <div style="overflow-x:auto"><table><tr>${head.map((h,i) => `<th>${i === 1 ? "單位／身分證字號" : h}</th>`).join("")}</tr>` + ex.map(r => `<tr>
+      <td>${esc(r.name)}</td><td>${[esc(r.unit), esc(maskId(r.idno))].filter(Boolean).join("／") || dash}</td>${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("") + `</table></div>`;
 }
 $("#lnkProgBack").onclick = e => { e.preventDefault(); showBankHome(); };
 $("#btnProgReload").onclick = () => prog && openProgress(prog.quiz);
@@ -1418,7 +1473,7 @@ $("#btnProgCsv").onclick = () => {
   const head = m === "survey" ? ["問卷名稱","名單","姓名","身分證字號","單位","狀態","填寫次數","最後送出時間"]
     : m === "prepost" ? ["測驗名稱","名單","姓名","身分證字號","單位","狀態","前測分數","後測最高分","進步分數","後測次數","最後交卷時間"]
     : ["測驗名稱","名單","姓名","身分證字號","單位","狀態","最高分","作答次數","最後交卷時間"];
-  const line = (r, inList) => [t, inList ? "名單內" : "名單外", r.name, inList ? r.idno : "", inList ? "" : r.unit, r.status].concat(
+  const line = (r, inList) => [t, inList ? "名單內" : "名單外", r.name, r.idno || "", inList ? "" : r.unit, r.status].concat(
     m === "survey" ? [r.count, r.last] : m === "prepost" ? [r.preDone ? v(r.pre) : "未做", v(r.best), v(r.gain), r.count, r.last] : [v(r.best), r.count, r.last]);
   const rows = [head].concat(prog.rows.map(r => line(r, true)), ex.map(r => line(r, false)));
   download(`完成狀況_${t}_${stamp()}.csv`, toCSV(rows), "text/csv");
@@ -1641,7 +1696,8 @@ function openCk(c){
   $("#ckQuiz").value = ck.quizId || "";
   $("#ckInStart").value = toLocalInput(ck.inStart); $("#ckInEnd").value = toLocalInput(ck.inEnd);
   $("#ckOutStart").value = toLocalInput(ck.outStart); $("#ckOutEnd").value = toLocalInput(ck.outEnd);
-  $("#ckLinkBox").classList.toggle("hidden", !ck.id); $("#ckLink").value = ck.id ? ckLink(ck.id) : "";
+  $("#ckLinkBox").classList.toggle("hidden", !ck.id);
+  $("#ckRosterBox").classList.toggle("hidden", !ck.id); if(ck.id) loadRoster(ck.id, "ck"); $("#ckLink").value = ck.id ? ckLink(ck.id) : "";
   $("#btnSaveCk").disabled = true;
   $("#ckSaveState").textContent = ck.id ? "修改後請按「儲存簽到表」" : "填好後按「儲存簽到表」，就會產生專屬連結"; $("#ckSaveState").style.color = "";
   window.scrollTo({top:0});
@@ -1677,14 +1733,16 @@ async function openCkRec(c){
   ck = clone(c); ckShow("ckRec");
   $("#ckRecTitle").textContent = c.title; $("#ckRecSub").textContent = "載入中…"; $("#ckRecTable").innerHTML = "";
   $("#ckRecExtra").textContent = "";
-  try{ const j = await api("getCheckinRecords", {checkinId:c.id}); ckRecs = j.records; ckScores = j.scores; ckQuizInfo = j.quiz; renderCkRec(); }
+  try{ const j = await api("getCheckinRecords", {checkinId:c.id}); ckRecs = j.records; ckScores = j.scores; ckQuizInfo = j.quiz; ckRosterList = j.roster || []; ckRosterFrom = j.rosterFrom || ""; renderCkRec(); }
   catch(e){ $("#ckRecSub").textContent = e.message; }
 }
-let ckScores = null, ckQuizInfo = null;
+let ckScores = null, ckQuizInfo = null, ckRosterList = [], ckRosterFrom = "";
 const nmKey = x => String(x || "").replace(/\s+/g, "");
 function bestScores(){
+  // 有身分證字號的作答用身分證字號對，其他用姓名對
   const m = {};
-  (ckScores || []).forEach(r => { const k = nmKey(r.name); if(r.score === null || r.score === undefined){ if(!(k in m)) m[k] = null; return; } m[k] = Math.max(m[k] ?? -1, r.score); });
+  const put = (k, sc) => { if(sc === null || sc === undefined){ if(!(k in m)) m[k] = null; return; } m[k] = Math.max(m[k] ?? -1, sc); };
+  (ckScores || []).forEach(r => { if(r.idno) put("id:" + r.idno.toUpperCase(), r.score); else put("nm:" + nmKey(r.name), r.score); });
   return m;
 }
 function ckRoster(){
@@ -1696,29 +1754,43 @@ function ckRoster(){
     if(r.type === "簽到" && !p.inTime) p.inTime = r.time;
     if(r.type === "簽退" && !p.outTime) p.outTime = r.time;
   });
-  const needOut = !!(ck && ck.outStart);
+  const needOut = !!(ck && ck.outStart), hasRoster = ckRosterList.length > 0;
+  // 名單比對：身分證字號優先；名單上沒填身分證字號的人用姓名
+  const rById = {}, rByName = {}, used = new Set();
+  ckRosterList.forEach((r, i) => { if(r.idno) rById[r.idno.toUpperCase()] = i; else (rByName[nmKey(r.name)] = rByName[nmKey(r.name)] || []).push(i); });
+  const people = Object.values(by);
+  people.forEach(p => {
+    let i = p.idno && rById[p.idno.toUpperCase()];
+    if(i === undefined) i = (rByName[nmKey(p.name)] || []).find(j => !used.has(j));
+    if(i !== undefined){ used.add(i); p.inList = true; } else p.inList = false;
+  });
+  if(hasRoster) ckRosterList.forEach((r, i) => { if(!used.has(i)) people.push({ name: r.name, idno: r.idno, inTime:"", outTime:"", ids:[], inList: true }); });
   const best = bestScores();
-  return Object.values(by).map(p => Object.assign(p, {
-    status: p.inTime && (p.outTime || !needOut) ? "完成" : p.inTime ? "未簽退" : "未簽到",
-    score: nmKey(p.name) in best ? best[nmKey(p.name)] : undefined
-  })).sort((a,b) => (a.inTime || a.outTime).localeCompare(b.inTime || b.outTime));
+  return people.map(p => Object.assign(p, {
+    status: p.inTime && (p.outTime || !needOut) ? "完成" : p.inTime ? "未簽退" : p.outTime ? "未簽到" : "未出席",
+    score: p.idno && ("id:" + p.idno.toUpperCase()) in best ? best["id:" + p.idno.toUpperCase()] : ("nm:" + nmKey(p.name)) in best ? best["nm:" + nmKey(p.name)] : undefined
+  })).map(p => Object.assign(p, { note: !hasRoster ? "" : !p.inList ? "名單外" : p.status === "未出席" ? "未出席" : "" }))
+    .sort((a,b) => (a.status === "未出席") - (b.status === "未出席") || (a.inTime || a.outTime).localeCompare(b.inTime || b.outTime));
 }
 function renderCkRec(){
-  const list = ckRoster(), done = list.filter(p=>p.status==="完成").length, linked = !!ckQuizInfo;
-  const scored = list.filter(p => p.score !== undefined).length;
-  $("#ckRecSub").textContent = (list.length ? `共 ${list.length} 人｜完成 ${done} 人｜未完成 ${list.length - done} 人` : "尚無人簽到") +
+  const list = ckRoster(), came = list.filter(p => p.status !== "未出席"), done = came.filter(p=>p.status==="完成").length, linked = !!ckQuizInfo;
+  const scored = came.filter(p => p.score !== undefined).length, outside = came.filter(p => p.inList === false && ckRosterList.length).length;
+  const absent = list.length - came.length;
+  $("#ckRecSub").textContent = (came.length ? `簽到 ${came.length} 人｜完成 ${done} 人｜未完成 ${came.length - done} 人` : "尚無人簽到") +
+    (ckRosterList.length ? `｜名單 ${ckRosterList.length} 人${ckRosterFrom === "quiz" ? "（沿用關聯測驗）" : ""}：未出席 ${absent} 人、名單外 ${outside} 人` : "") +
     (linked ? `｜關聯測驗：${ckQuizInfo.title}${ckQuizInfo.prepost ? "（後測）" : ""}，已作答 ${scored} 人` : "");
   $("#btnCkReport").classList.toggle("hidden", !linked);
-  const names = new Set(list.map(p => nmKey(p.name)));
-  const extra = [...new Set((ckScores || []).map(r => r.name).filter(n => !names.has(nmKey(n))))];
-  $("#ckRecExtra").textContent = extra.length ? `另有 ${extra.length} 人有作答但沒有簽到紀錄（可能姓名打錯）：${extra.join("、")}` : "";
+  const ids = new Set(list.filter(p => p.idno).map(p => p.idno.toUpperCase())), names = new Set(list.map(p => nmKey(p.name)));
+  const extra = [...new Set((ckScores || []).filter(r => r.idno ? !ids.has(r.idno.toUpperCase()) : !names.has(nmKey(r.name))).map(r => r.name))];
+  $("#ckRecExtra").textContent = extra.length ? `另有 ${extra.length} 人有作答但沒有簽到紀錄：${extra.join("、")}` : "";
   const t = $("#ckRecTable");
   if(!list.length){ t.innerHTML = `<tr><td class="empty">還沒有人簽到</td></tr>`; return; }
   const sc = p => p.score === undefined ? '<span class="tag bad">未作答</span>' : p.score === null ? "已作答" : `<b>${p.score}</b>`;
+  const stTag = st => st === "完成" ? '<span class="tag ok">完成</span>' : st === "未出席" ? '<span class="tag neu">未出席</span>' : `<span class="tag bad">${st}</span>`;
   t.innerHTML = `<tr><th>姓名</th><th>身分證字號</th><th>簽到時間</th><th>簽退時間</th><th>狀態</th>${linked ? "<th>分數</th>" : ""}<th></th></tr>` + list.map((p,i)=>`
-    <tr><td>${esc(p.name)}</td><td>${esc(maskId(p.idno))}</td><td>${esc(p.inTime) || '<span class="hint">—</span>'}</td><td>${esc(p.outTime) || '<span class="hint">—</span>'}</td>
-    <td>${p.status === "完成" ? '<span class="tag ok">完成</span>' : `<span class="tag bad">${p.status}</span>`}</td>${linked ? `<td>${sc(p)}</td>` : ""}
-    <td><button class="btn sm danger" data-ckrdel="${i}">刪除</button></td></tr>`).join("");
+    <tr${p.note === "名單外" ? ' style="background:#FFF8EC"' : ""}><td>${esc(p.name)}${p.note === "名單外" ? ' <span class="tag warn">名單外</span>' : ""}</td><td>${esc(maskId(p.idno)) || '<span class="hint">—</span>'}</td><td>${esc(p.inTime) || '<span class="hint">—</span>'}</td><td>${esc(p.outTime) || '<span class="hint">—</span>'}</td>
+    <td>${stTag(p.status)}</td>${linked ? `<td>${p.status === "未出席" && p.score === undefined ? '<span class="hint">—</span>' : sc(p)}</td>` : ""}
+    <td>${p.ids.length ? `<button class="btn sm danger" data-ckrdel="${i}">刪除</button>` : ""}</td></tr>`).join("");
   $$("[data-ckrdel]").forEach(b => b.onclick = () => {
     const p = list[+b.dataset.ckrdel];
     confirmBox("刪除簽到紀錄", `確定刪除 ${p.name} 的簽到／簽退紀錄？刪除後他可以重新簽到。`, "刪除", async ()=>{
@@ -1730,7 +1802,7 @@ function renderCkRec(){
 $("#btnCkRecReload").onclick = () => ck && openCkRec(ck);
 $("#btnCkRecCsv").onclick = () => {
   const list = ckRoster(); if(!list.length){ toast("尚無紀錄"); return; }
-  const rows = [["主題","姓名","身分證字號","簽到時間","簽退時間","狀態"]].concat(list.map(p => [ck.title, p.name, p.idno, p.inTime, p.outTime, p.status]));
+  const rows = [["主題","姓名","身分證字號","簽到時間","簽退時間","狀態","備註"]].concat(list.map(p => [ck.title, p.name, p.idno, p.inTime, p.outTime, p.status, p.note || ""]));
   download(`簽到名單_${ck.title}_${stamp()}.csv`, toCSV(rows), "text/csv");
 };
 
@@ -1738,9 +1810,10 @@ $("#btnCkRecCsv").onclick = () => {
 const shortTime = t => { const m = String(t || "").match(/^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})/); return m ? `${m[1]}/${+m[2]}/${+m[3]} ${+m[4]}:${m[5]}` : ""; };
 function ckReportRows(){
   const list = ckRoster();
-  const head = ["姓名(本名)", "身分證字號", `上課簽到(${hm(ck.inEnd)}前)`].concat(ck.outStart ? [`下課簽退(${hm(ck.outEnd)}前)`] : []).concat(["分數"]);
+  const withNote = ckRosterList.length > 0;
+  const head = ["姓名(本名)", "身分證字號", `上課簽到(${hm(ck.inEnd)}前)`].concat(ck.outStart ? [`下課簽退(${hm(ck.outEnd)}前)`] : []).concat(["分數"], withNote ? ["備註"] : []);
   return [head].concat(list.map(p => [p.name, p.idno, shortTime(p.inTime)].concat(ck.outStart ? [shortTime(p.outTime)] : [])
-    .concat([p.score === undefined || p.score === null ? "" : p.score])));
+    .concat([p.score === undefined || p.score === null ? "" : p.score], withNote ? [p.note || ""] : [])));
 }
 $("#btnCkReport").onclick = async () => {
   const rows = ckReportRows(); if(rows.length < 2){ toast("尚無簽到紀錄"); return; }
