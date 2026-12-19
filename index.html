@@ -247,6 +247,10 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
         <div class="score" id="rScore"><span></span></div>
       </div>
       <div class="ck-notes hidden" id="rOutro" style="margin:16px 0 0"></div>
+      <div class="hidden" id="rNext" style="margin-top:16px;padding:16px;border-radius:10px;background:var(--brand-soft);text-align:center">
+        <div style="font-weight:500;margin-bottom:10px">還有一份滿意度調查，請花一分鐘幫我們填寫 🙏</div>
+        <button class="btn primary" id="btnNextSurvey" style="padding:12px 22px;font-size:16px"></button>
+      </div>
       <div class="row" style="margin-top:16px">
         <span class="hint" style="color:var(--ok)">✓ 成績已送出</span>
         <button class="btn primary" id="btnAgain" style="margin-left:auto">重新作答</button>
@@ -321,7 +325,10 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
       <div class="card">
         <div class="between">
           <div><h2>測驗清單</h2><p class="sub" style="margin:0">每份測驗有各自的題目與設定。關閉作答的測驗，作答者看不到。</p></div>
-          <button class="btn primary" id="btnNewQuiz">＋ 新增測驗</button>
+          <div class="row">
+            <button class="btn danger hidden" id="btnDelSel">刪除選取（0）</button>
+            <button class="btn primary" id="btnNewQuiz">＋ 新增測驗</button>
+          </div>
         </div>
         <div style="overflow-x:auto;margin-top:14px"><table id="quizTable"></table></div>
       </div>
@@ -388,6 +395,11 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
         <textarea id="setIntro" rows="4" placeholder="例：本測驗共 10 題，答對 6 題以上即通過。&#10;請使用本名作答，交卷後無法修改。"></textarea>
         <label class="f" for="setOutro"><span id="setOutroLabel">作答後提示</span> <span class="hint" style="font-weight:400">（顯示在交卷結果頁，例如感謝語、後續安排）</span></label>
         <textarea id="setOutro" rows="4" placeholder="例：感謝您的參與！&#10;未達標者請於一週內重新作答。"></textarea>
+        <div id="linkBox" class="hidden">
+          <label class="f" for="setLink">關聯測驗 <span class="hint" style="font-weight:400">（學員交完這份測驗後，結果頁會出現按鈕接著填這份滿意度調查）</span></label>
+          <select id="setLink" style="max-width:420px"></select>
+          <div class="hint" style="margin-top:4px">前後測只在後測交卷後出現。姓名、單位、身分證字號會自動帶入，不用重填。這份滿意度調查要開放才會出現按鈕。</div>
+        </div>
         <div id="introPostBox" class="hidden">
           <label class="f" for="setIntroPost">後測作答前提示 <span class="hint" style="font-weight:400">（顯示在後測的作答登入頁）</span></label>
           <textarea id="setIntroPost" rows="4" placeholder="例：課程結束了！請完成後測，共 10 題，60 分以上達標。"></textarea>
@@ -711,12 +723,26 @@ function setIdMode(q){
   $("#inName").placeholder = on ? "請輸入本名" : "請輸入姓名";
 }
 
+function applyPrefill(){   // 從上一份測驗帶過來的姓名、單位、身分證字號
+  let p = null; try{ p = JSON.parse(ss.get("quiz.prefill") || "null"); }catch(e){}
+  if(!p) return; ss.del("quiz.prefill");
+  if(p.name) $("#inName").value = p.name;
+  if(p.idno) $("#inIdno").value = p.idno;
+  if(p.unit){
+    const sel = $("#inUnitSel");
+    if(!sel.classList.contains("hidden") && [...sel.options].some(o => o.value === p.unit)) sel.value = p.unit;
+    else if(!sel.classList.contains("hidden") && [...sel.options].some(o => o.value === "__other")){ sel.value = "__other"; $("#inUnit").value = p.unit; }
+    else $("#inUnit").value = p.unit;
+    toggleOtherUnit();
+  }
+}
 async function loadList(){
   $("#btnStart").disabled = true;
   notice("載入中…");
   try{
     meta = await api("getQuizList");
     applyUnits(meta);
+    applyPrefill();
     const keep = $("#inQuiz").value, qs = pickList();
     $("#inQuiz").innerHTML = (qs.length > 1 ? `<option value="">請選擇測驗</option>` : "") +
       qs.map(q=>`<option value="${esc(qKey(q))}">${esc(qLabel(q))}</option>`).join("");
@@ -901,6 +927,14 @@ function showResult(r){
     $("#rVerdict").className = "verdict " + (r.passed ? "pass" : "fail");
     $("#rVerdict").textContent = r.passed ? "✓ 及格，做得很好！" : "未達及格分數，再複習一下重點吧";
   }
+  $("#rNext").classList.toggle("hidden", !r.next);
+  if(r.next){
+    $("#btnNextSurvey").textContent = "填寫滿意度調查：" + r.next.title;
+    $("#btnNextSurvey").onclick = () => {
+      ss.set("quiz.prefill", JSON.stringify({ name: S.name, unit: S.unit, idno: S.idno }));   // 帶入姓名等資料
+      location.href = location.pathname + "?quiz=" + encodeURIComponent(r.next.id);
+    };
+  }
   $("#rOutro").textContent = r.outro || ""; $("#rOutro").classList.toggle("hidden", !(r.outro || "").trim());
   $("#rInfo").textContent = `${S.name}${whoText() ? `（${whoText()}）` : ""}｜登入 ${S.loginAt}｜交卷 ${r.submitAt}｜用時 ${fmtDur(S.payload.seconds)}`;
   const tagOf = it => it.type === "text"
@@ -1082,22 +1116,23 @@ function renderQuizTable(){
   const t = $("#quizTable");
   if(!adminQuizzes.length){ t.innerHTML = `<tr><td class="empty">還沒有測驗，按「新增測驗」開始</td></tr>`; return; }
   const openBox = (q, st, on, label) => `<label style="cursor:pointer;white-space:nowrap"><input type="checkbox" data-open="${esc(q.id)}" data-st="${st}" ${on?"checked":""} style="accent-color:var(--brand)"> ${label}${on?"開放":"關閉"}</label>`;
-  t.innerHTML = `<tr><th>名稱</th><th>類型</th><th>題數</th><th>名單</th><th>開放作答</th><th>最後更新</th><th></th></tr>` + adminQuizzes.map(q=>`
+  t.innerHTML = `<tr><th style="width:28px"><input type="checkbox" id="selAllQ" title="全選" style="accent-color:var(--bad)"></th><th>名稱</th><th>類型</th><th>題數</th><th>名單</th><th>開放作答</th><th>最後更新</th><th></th></tr>` + adminQuizzes.map(q=>`
     <tr>
+      <td><input type="checkbox" data-selq="${esc(q.id)}" style="accent-color:var(--bad)"></td>
       <td><a href="#" data-edit="${esc(q.id)}" style="color:var(--ink);font-weight:500">${esc(q.title)}</a></td>
       <td>${KIND_TAG(q)}</td>
       <td>${q.prepost ? `${q.count}<div class="hint">前測 ${q.preCount}</div>` : q.count}</td>
       <td>${q.rosterCount ? q.rosterCount + " 人" : '<span class="hint">—</span>'}</td>
       <td>${q.prepost ? openBox(q, "pre", q.open, "前測") + "<br>" + openBox(q, "post", q.postOpen, "後測") : openBox(q, "", q.open, "")}</td>
       <td class="hint">${esc(q.lastUpdate)}</td>
-      <td style="white-space:nowrap">
+      <td><div class="row" style="gap:4px;min-width:240px">
         <button class="btn sm" data-edit="${esc(q.id)}">編輯</button>
         <button class="btn sm" data-prog="${esc(q.id)}">完成狀況</button>
         ${NOSCORE(q.kind) ? `<button class="btn sm" data-stats="${esc(q.id)}">統計結果</button>` : ""}
         <button class="btn sm" data-copylink="${esc(q.id)}">複製連結</button>
         <button class="btn sm" data-dup="${esc(q.id)}">複製測驗</button>
         <button class="btn sm danger" data-delq="${esc(q.id)}">刪除</button>
-      </td>
+      </div></td>
     </tr>`).join("");
   $$("[data-edit]").forEach(b => b.onclick = e => { e.preventDefault(); openQuiz(b.dataset.edit); });
   $$("[data-open]").forEach(c => c.onchange = async () => {
@@ -1115,6 +1150,12 @@ function renderQuizTable(){
       const j = await api("createQuiz", {title, copyFrom: src.id}); toast("已複製"); await loadAdminData(); openQuiz(j.quiz.id, j.quiz);
     });
   });
+  const selIds = () => $$("[data-selq]").filter(c => c.checked).map(c => c.dataset.selq);
+  const updSel = () => { const n = selIds().length; $("#btnDelSel").textContent = `刪除選取（${n}）`; $("#btnDelSel").classList.toggle("hidden", !n);
+    $("#selAllQ").checked = n > 0 && n === adminQuizzes.length; };
+  $$("[data-selq]").forEach(c => c.onchange = updSel);
+  $("#selAllQ").onchange = e => { $$("[data-selq]").forEach(c => { c.checked = e.target.checked; }); updSel(); };
+  updSel();
   $$("[data-delq]").forEach(b => b.onclick = () => {
     const q = adminQuizzes.find(x=>x.id===b.dataset.delq);
     confirmBox("刪除測驗", `確定刪除「${q.title}」與其 ${q.count} 題題目？（作答紀錄會保留）建議先匯出題目備份。`, "刪除", async ()=>{
@@ -1148,6 +1189,13 @@ $("#btnNewQuiz").onclick = () => {
       }catch(e){ $("#nqErr").textContent = e.message; return true; }
     }}]);
   setTimeout(()=>{ const i = $("#nqTitle"); if(i) i.focus(); }, 30);
+};
+$("#btnDelSel").onclick = () => {
+  const ids = $$("[data-selq]").filter(c => c.checked).map(c => c.dataset.selq);
+  const list = adminQuizzes.filter(q => ids.includes(q.id)); if(!list.length) return;
+  confirmBox("刪除選取的測驗", `確定刪除這 ${list.length} 份：${list.map(q => "「" + q.title + "」").join("、")}？題目與名單會一起刪除，作答紀錄會保留。建議先匯出題目備份。`, "全部刪除", async ()=>{
+    try{ await api("deleteQuiz", {quizIds: ids}); toast(`已刪除 ${list.length} 份`); loadAdminData(); loadList(); }catch(e){ toast(e.message); }
+  });
 };
 async function copyText(t){
   try{ await navigator.clipboard.writeText(t); toast("已複製連結"); }
@@ -1260,6 +1308,11 @@ function renderBank(){
   $("#postOpenWrap").classList.toggle("hidden", !pp);
   $("#setPostOpen").checked = !!bank.postOpen;
   $("#setAskUnit").checked = bank.askUnit !== false; $("#setAskId").checked = !!bank.askId;
+  $("#linkBox").classList.toggle("hidden", bank.kind !== "satisfaction");
+  const exams = adminQuizzes.filter(q => q.kind === "exam" && q.id !== bank.id);
+  $("#setLink").innerHTML = `<option value="">不關聯</option>` + exams.map(q => `<option value="${esc(q.id)}">${esc(q.title)}${q.prepost ? "（後測交卷後）" : ""}</option>`).join("") +
+    (bank.linkQuiz && !exams.some(q => q.id === bank.linkQuiz) ? `<option value="${esc(bank.linkQuiz)}">（找不到的測驗）</option>` : "");
+  $("#setLink").value = bank.linkQuiz || "";
   $("#setIntro").value = bank.intro || ""; $("#setOutro").value = bank.outro || ""; $("#setIntroPost").value = bank.introPost || ""; $("#setOutroPost").value = bank.outroPost || "";
   $("#setOutroLabel").textContent = pp ? "前測作答後提示" : "作答後提示"; $("#outroPostBox").classList.toggle("hidden", !pp);
   $("#setIntroLabel").textContent = pp ? "前測作答前提示" : "作答前提示"; $("#introPostBox").classList.toggle("hidden", !pp);
@@ -1361,6 +1414,7 @@ $("#setAskUnit").onchange = e => { bank.askUnit = e.target.checked; markDirty();
 $("#setAskId").onchange = e => { bank.askId = e.target.checked; markDirty(); };
 $("#setIntro").oninput = e => { bank.intro = e.target.value; markDirty(); };
 $("#setOutro").oninput = e => { bank.outro = e.target.value; markDirty(); };
+$("#setLink").onchange = e => { bank.linkQuiz = e.target.value; markDirty(); };
 $("#setIntroPost").oninput = e => { bank.introPost = e.target.value; markDirty(); };
 $("#setOutroPost").oninput = e => { bank.outroPost = e.target.value; markDirty(); };
 $("#setKind").onchange = e => { bank.kind = e.target.value; if(NOSCORE(bank.kind)){ bank.prepost = false; bank.postOpen = false; } markDirty(); renderBank(); };
