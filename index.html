@@ -101,6 +101,8 @@ textarea.ans{min-height:150px;font-size:16px;line-height:1.6}
 .ck-status{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:6px;font-weight:500;margin-bottom:6px}
 .ck-status.on{background:var(--ok-soft);color:var(--brand-dark)}
 .ck-status.off{background:#F1F3F2;color:var(--muted)}
+.ck-preview{background:#FFF4DC;border:1px dashed #D9A441;color:#7A4E08;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:14px}
+.ck-preview .row{margin-top:8px;gap:6px}
 .ck-status .dot{width:10px;height:10px;border-radius:50%;background:currentColor;flex-shrink:0}
 .ck-times{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:0 0 16px}
 .ck-times>div{border:1px solid var(--line);border-radius:6px;padding:10px 12px}
@@ -116,6 +118,13 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
 .pill b{font-weight:700;margin-left:4px}
 .tag.warn{background:#FAEEDA;color:#854F0B}
 .tag.pre{background:#E6EEF8;color:#2A5788}
+.stat-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
+.stat-card{text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:14px 16px;cursor:pointer;font:inherit;color:var(--ink)}
+.stat-card b{display:block;font-size:26px;line-height:1.15}
+.stat-card span{font-size:13px;color:var(--muted)}
+.stat-card small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.stat-card.on{border:2px solid var(--brand-mid);box-shadow:0 0 0 3px var(--ok-soft);padding:13px 15px}
+.stat-card.warn b{color:#B8650A}.stat-card.bad b{color:var(--bad)}.stat-card.ok b{color:var(--brand)}
 .stage-row{display:flex;gap:14px;flex-wrap:wrap;margin-top:14px}
 .stage-row label{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}
 .prebar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#E6EEF8;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
@@ -232,6 +241,14 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
   <!-- 簽到（學員，用 ?checkin= 連結開啟） -->
   <section id="tab-ckpub" class="hidden">
     <div class="card lead" id="ckForm">
+      <div class="ck-preview hidden" id="ckpPreview">
+        <b>預覽模式</b>：這是學員看到的畫面，送出不會留下任何紀錄。
+        <div class="row">模擬時段：
+          <button type="button" class="pill on" data-sim="">目前實際時間</button>
+          <button type="button" class="pill" data-sim="in">簽到時間</button>
+          <button type="button" class="pill" data-sim="out">簽退時間</button>
+        </div>
+      </div>
       <h2 id="ckpTitle">載入中…</h2>
       <p class="sub" id="ckpDate" style="margin-bottom:14px"></p>
       <div class="ck-times" id="ckpTimes"></div>
@@ -403,7 +420,8 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
             <button class="btn sm" id="btnProgCsv">匯出完成狀況 (CSV)</button>
           </div>
         </div>
-        <div class="row" id="progFilters" style="margin-top:14px;gap:6px"></div>
+        <div class="stat-cards" id="progFilters"></div>
+        <input type="text" id="progSearch" placeholder="搜尋姓名或身分證字號" style="margin-top:12px;max-width:420px">
         <div style="overflow-x:auto;margin-top:12px"><table id="progTable"></table></div>
         <div id="progExtra" style="margin-top:18px"></div>
       </div>
@@ -430,7 +448,7 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
             <h2 id="ckEditTitle" style="margin-top:4px"></h2>
             <p class="hint" style="margin:0" id="ckSaveState"></p>
           </div>
-          <button class="btn primary" id="btnSaveCk" disabled>儲存簽到表</button>
+          <div class="row"><button class="btn" id="btnCkPreview">預覽</button><button class="btn primary" id="btnSaveCk" disabled>儲存簽到表</button></div>
         </div>
       </div>
       <div class="card">
@@ -1362,7 +1380,7 @@ let prog = null, progFilter = "";
 async function openProgress(q){
   $("#bankHome").classList.add("hidden"); $("#bankEdit").classList.add("hidden"); $("#bankProg").classList.remove("hidden");
   const mode = q.kind === "survey" ? "survey" : q.prepost ? "prepost" : "exam";
-  prog = { quiz: q, mode, rows: [], extra: [], pass: q.pass }; progFilter = "";
+  prog = { quiz: q, mode, rows: [], extra: [], pass: q.pass }; progFilter = ""; $("#progSearch").value = "";
   $("#progTitle").textContent = q.title; $("#progSub").textContent = "載入中…";
   $("#progFilters").innerHTML = ""; $("#progTable").innerHTML = ""; $("#progExtra").innerHTML = "";
   try{
@@ -1425,45 +1443,67 @@ const PF = {
 const avg = a => a.length ? Math.round(a.reduce((x,y) => x + y, 0) / a.length * 10) / 10 : null;
 function renderProgress2(){
   const { rows, extraRows, pass, mode } = prog;
-  const n = k => rows.filter(PF[k]).length;
-  const pct = k => rows.length ? Math.round(n(k) / rows.length * 100) : 0;
-  let sub;
-  if(!rows.length) sub = `這份${mode === "survey" ? "問卷" : "測驗"}還沒有應作答名單（可到「編輯」上傳）；下方列出所有作答者。`;
-  else if(mode === "survey") sub = `應填寫 ${rows.length} 人｜已完成 ${n("已完成")} 人（${pct("已完成")}%）`;
-  else if(mode === "prepost"){
-    const both = rows.filter(r => r.gain !== null);
-    const aPre = avg(rows.filter(r => r.pre !== null).map(r => r.pre)), aPost = avg(rows.filter(r => r.best !== null).map(r => r.best)), aGain = avg(both.map(r => r.gain));
-    sub = `應作答 ${rows.length} 人｜達標分數 ${pass} 分（看後測）｜已達標 ${n("已達標")} 人（${pct("已達標")}%）` +
-      (aPre !== null || aPost !== null ? `<br>前測平均 ${aPre ?? "—"} 分｜後測平均 ${aPost ?? "—"} 分` + (aGain !== null ? `｜平均進步 ${aGain > 0 ? "+" : ""}${aGain} 分（${both.length} 人前後測都完成）` : "") : "");
-  } else sub = `應作答 ${rows.length} 人｜達標分數 ${pass} 分｜已達標 ${n("已達標")} 人（${pct("已達標")}%）`;
+  const ex = extraRows || [];
+  rows.forEach(r => { r.inList = true; }); ex.forEach(r => { r.inList = false; });
+  const all = rows.concat(ex);
+  const took = r => r.attempts.length > 0;
+  // 卡片篩選條件
+  const F = {
+    "": () => true,
+    "作答者": took,
+    "名單內已作答": r => r.inList && took(r),
+    "未作答": r => r.inList && !took(r),
+    "名單外": r => !r.inList,
+    "未做後測": r => r.status === "未做後測",
+    "已達標": r => r.status === "已達標" || (mode !== "survey" && r.status === "已完成"),
+    "未達標": r => r.status === "未達標"
+  };
+  const n = k => all.filter(F[k]).length;
+  const pctOf = (a, b) => b ? Math.round(a / b * 100) + "%" : "—";
+  const takers = n("作答者"), rIn = n("名單內已作答");
+  const cards = [
+    ["作答者", takers, "作答人數（不重複）", `共交卷 ${all.reduce((x, r) => x + r.attempts.length, 0)} 次`, ""],
+    ["", rows.length, "應作答名單", rows.length ? "" : "尚未上傳名單", ""]
+  ];
+  if(rows.length) cards.push(
+    ["名單內已作答", rIn, "名單內已作答", `完成率 ${pctOf(rIn, rows.length)}`, "ok"],
+    ["未作答", n("未作答"), "名單內未作答", "", n("未作答") ? "bad" : ""]);
+  cards.push(["名單外", ex.length, rows.length ? "名單外作答" : "作答者（無名單）", rows.length && ex.length ? "點我看是誰" : "", ex.length && rows.length ? "warn" : ""]);
+  if(mode === "prepost") cards.push(["未做後測", n("未做後測"), "只做前測", "還沒做後測", n("未做後測") ? "warn" : ""]);
+  if(mode !== "survey") cards.push(
+    ["已達標", n("已達標"), `已達標（≥${pass} 分）`, `占作答者 ${pctOf(n("已達標"), takers)}`, "ok"],
+    ["未達標", n("未達標"), "未達標", "", n("未達標") ? "bad" : ""]);
+  let sub = `達標分數 ${pass} 分` + (mode === "prepost" ? "（看後測）" : "");
+  if(mode === "survey") sub = "問卷不計分";
+  if(mode === "prepost"){
+    const both = all.filter(r => r.gain !== null);
+    const aPre = avg(all.filter(r => r.pre !== null).map(r => r.pre)), aPost = avg(all.filter(r => r.best !== null).map(r => r.best)), aGain = avg(both.map(r => r.gain));
+    if(aPre !== null || aPost !== null) sub += `｜前測平均 ${aPre ?? "—"} 分｜後測平均 ${aPost ?? "—"} 分` + (aGain !== null ? `｜平均進步 ${aGain > 0 ? "+" : ""}${aGain} 分（${both.length} 人前後測都完成）` : "");
+  }
   $("#progSub").innerHTML = sub;
-  const keys = mode === "survey" ? ["未作答","已完成"] : mode === "prepost" ? ["未做前測","未做後測","未達標","已達標"] : ["未作答","未達標","已達標"];
-  $("#progFilters").innerHTML = rows.length ? [["","全部",rows.length]].concat(keys.map(k => [k, k, n(k)]))
-    .map(([k, label, c]) => `<button class="pill ${progFilter === k ? "on" : ""}" data-pf="${k}">${label}<b>${c}</b></button>`).join("") : "";
+  if(!(progFilter in F)) progFilter = "";
+  $("#progFilters").innerHTML = cards.map(([k, num, label, small, cls]) =>
+    `<button class="stat-card ${cls} ${progFilter === k ? "on" : ""}" data-pf="${k}"><b>${num}</b><span>${label}</span>${small ? `<small>${small}</small>` : ""}</button>`).join("");
   $$("[data-pf]").forEach(b => b.onclick = () => { progFilter = b.dataset.pf; renderProgress2(); });
-  const list = rows.filter(r => !progFilter || PF[progFilter](r));
+  const q = nmKey($("#progSearch").value).toUpperCase();
+  const list = all.filter(F[progFilter]).filter(r => !q || nmKey(r.name).toUpperCase().includes(q) || String(r.idno || "").includes(q));
   const tagOf = st => st === "未作答" ? '<span class="tag bad">未作答</span>' : st === "未做後測" ? '<span class="tag pre">未做後測</span>' : st === "未達標" ? '<span class="tag warn">未達標</span>' : `<span class="tag ok">${st}</span>`;
   const dash = '<span class="hint">—</span>';
   const sc = v => v === null ? dash : `<b style="color:${v >= pass ? "var(--ok)" : "var(--bad)"}">${v}</b>`;
-  const head = mode === "survey" ? ["姓名","身分證字號","狀態","填寫次數","最後送出"]
-    : mode === "prepost" ? ["姓名","身分證字號","狀態","前測","後測最高分","進步","後測次數","最後交卷"]
-    : ["姓名","身分證字號","狀態","最高分","作答次數","最後交卷"];
+  const head = ["姓名", "身分證字號／單位", "名單"].concat(mode === "survey" ? ["狀態","填寫次數","最後送出"]
+    : mode === "prepost" ? ["狀態","前測","後測最高分","進步","後測次數","最後交卷"] : ["狀態","最高分","作答次數","最後交卷"]);
   const cells = r => mode === "survey" ? [tagOf(r.status), r.count || '<span class="hint">0</span>']
     : mode === "prepost" ? [tagOf(r.status), r.preDone ? (r.pre === null ? "已完成" : r.pre) : '<span class="tag bad">未做</span>', sc(r.best),
         r.gain === null ? dash : `<b style="color:${r.gain > 0 ? "var(--ok)" : r.gain < 0 ? "var(--bad)" : "var(--muted)"}">${r.gain > 0 ? "+" : ""}${r.gain}</b>`, r.count || '<span class="hint">0</span>']
     : [tagOf(r.status), sc(r.best), r.count || '<span class="hint">0</span>'];
-  $("#progTable").innerHTML = !rows.length ? "" : !list.length ? `<tr><td class="empty">沒有符合的人</td></tr>` :
-    `<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>` + list.map(r => `<tr>
-      <td>${esc(r.name)}</td><td>${esc(maskId(r.idno)) || dash}</td>${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("");
-  // 名單外作答者：可以作答，另外統計
-  const ex = extraRows || [], exN = k => ex.filter(PF[k]).length;
-  const exSum = mode === "survey" ? `已完成 ${ex.length} 人` : `已達標 ${exN("已達標")} 人｜未達標 ${exN("未達標")} 人` + (mode === "prepost" ? `｜只做前測 ${exN("未做後測")} 人` : "");
-  $("#progExtra").innerHTML = !ex.length ? "" : `
-    <h3 style="margin:22px 0 4px">${rows.length ? "名單外作答者" : "作答者（尚未上傳名單）"}（${ex.length} 人）</h3>
-    <p class="hint" style="margin:0 0 10px">${exSum}${rows.length ? "　可能是名單外人員，或姓名打錯而沒對上名單" : ""}</p>
-    <div style="overflow-x:auto"><table><tr>${head.map((h,i) => `<th>${i === 1 ? "單位／身分證字號" : h}</th>`).join("")}</tr>` + ex.map(r => `<tr>
-      <td>${esc(r.name)}</td><td>${[esc(r.unit), esc(maskId(r.idno))].filter(Boolean).join("／") || dash}</td>${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("") + `</table></div>`;
+  $("#progTable").innerHTML = !all.length ? `<tr><td class="empty">還沒有名單，也還沒有人作答</td></tr>` : !list.length ? `<tr><td class="empty">沒有符合的人</td></tr>` :
+    `<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>` + list.map(r => `<tr${r.inList || !rows.length ? "" : ' style="background:#FFF8EC"'}>
+      <td>${esc(r.name)}</td><td>${[esc(maskId(r.idno)), r.inList ? "" : esc(r.unit)].filter(Boolean).join("／") || dash}</td>
+      <td>${r.inList ? '<span class="hint">名單內</span>' : rows.length ? '<span class="tag warn">名單外</span>' : dash}</td>
+      ${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("");
+  $("#progExtra").innerHTML = rows.length && ex.length && progFilter === "名單外" ? `<div class="hint">名單外可能是非預定學員，或姓名／身分證字號填錯而沒對上名單。</div>` : "";
 }
+$("#progSearch").oninput = () => prog && renderProgress2();
 $("#lnkProgBack").onclick = e => { e.preventDefault(); showBankHome(); };
 $("#btnProgReload").onclick = () => prog && openProgress(prog.quiz);
 $("#btnProgCsv").onclick = () => {
@@ -1568,19 +1608,27 @@ const maskId = s => s && s.length >= 10 ? s.slice(0,3) + "****" + s.slice(7) : s
 
 /* ---------- 學員簽到頁 ---------- */
 let CK = null, ckOffset = 0, ckTimer = null;
+const ckPreview = (()=>{ try{ return new URLSearchParams(location.search).get("ckpreview") === "1"; }catch(e){ return false; } })();
+let ckSim = "";   // 預覽時模擬的時段："" 實際時間、"in" 簽到、"out" 簽退
 async function loadCheckinPage(){
   $("#tab-quiz").classList.add("hidden"); $("#adminEntry").classList.add("hidden");
   $("#tab-ckpub").classList.remove("hidden");
   try{
-    const j = await api("getCheckin", {checkinId: fixedCheckin});
-    CK = j.checkin; ckOffset = j.nowMs - Date.now();
+    if(ckPreview){
+      CK = ls.get("quiz.ckPreview", null); ckOffset = 0;
+      if(!CK) throw new Error("沒有可預覽的簽到表，請從管理頁面按「預覽」開啟");
+      $("#ckpPreview").classList.remove("hidden");
+    } else {
+      const j = await api("getCheckin", {checkinId: fixedCheckin});
+      CK = j.checkin; ckOffset = j.nowMs - Date.now();
+    }
     setHeaderTitle(CK.title);
     $("#ckpTitle").textContent = CK.title;
     $("#ckpDate").textContent = dateLabel(CK.inStart);
     $("#ckpTimes").innerHTML = `<div><b>上課簽到</b>${esc(md(CK.inStart))} ${esc(hm(CK.inStart))} – ${esc(hm(CK.inEnd))}</div>` +
       (CK.outStart ? `<div><b>下課簽退</b>${esc(md(CK.outStart))} ${esc(hm(CK.outStart))} – ${esc(hm(CK.outEnd))}</div>` : "");
     $("#ckpNotes").textContent = CK.notes; $("#ckpNotes").classList.toggle("hidden", !CK.notes.trim());
-    try{ const saved = ls.get("quiz.ck." + CK.id, null); if(saved){ $("#ckpName").value = saved.name || ""; $("#ckpId").value = saved.idno || ""; } }catch(e){}
+    try{ const saved = ckPreview ? null : ls.get("quiz.ck." + CK.id, null); if(saved){ $("#ckpName").value = saved.name || ""; $("#ckpId").value = saved.idno || ""; } }catch(e){}
     renderCkPhase();
     clearInterval(ckTimer); ckTimer = setInterval(renderCkPhase, 15000);
   }catch(e){
@@ -1592,6 +1640,7 @@ function ckStatus(on, text){ $("#ckpStatus").className = "ck-status " + (on ? "o
 function ckPhaseNow(){
   const now = taipeiNow16(Date.now() + ckOffset);
   const within = (a, b) => !!a && !!b && now >= a && now <= b;
+  if(ckPreview && ckSim) return { now, canIn: ckSim === "in", canOut: ckSim === "out" && !!CK.outStart, sim: true };
   return { now, canIn: CK.open && within(CK.inStart, CK.inEnd), canOut: CK.open && within(CK.outStart, CK.outEnd) };
 }
 function renderCkPhase(){
@@ -1600,7 +1649,8 @@ function renderCkPhase(){
   const both = p.canIn && p.canOut;
   $("#ckpTypeBox").classList.toggle("hidden", !both);
   let type = both ? ($$('input[name="ckType"]').find(x=>x.checked)||{}).value : (p.canIn ? "in" : p.canOut ? "out" : "");
-  if(!CK.open) ckStatus(false, "這份簽到表目前未開放");
+  if(p.sim) ckStatus(!!type, type ? `（模擬）現在是${type === "in" ? `上課簽到時間（${hm(CK.inEnd)} 截止）` : `下課簽退時間（${hm(CK.outEnd)} 截止）`}` : "（模擬）這份簽到表沒有設定簽退時間");
+  else if(!CK.open) ckStatus(false, "這份簽到表目前未開放");
   else if(both) ckStatus(true, "現在可以簽到或簽退，請選擇");
   else if(p.canIn) ckStatus(true, `現在是上課簽到時間（${hm(CK.inEnd)} 截止）`);
   else if(p.canOut) ckStatus(true, `現在是下課簽退時間（${hm(CK.outEnd)} 截止）`);
@@ -1625,6 +1675,15 @@ $("#ckpFormEl").addEventListener("submit", async e => {
   if(!type){ $("#ckpErr").textContent = "請選擇簽到或簽退"; return; }
   $("#ckpId").value = idno;
   const btn = $("#btnCkSubmit"); btn.disabled = true; btn.textContent = "送出中…";
+  if(ckPreview){   // 預覽：不呼叫後台
+    const lb = type === "out" ? "簽退" : "簽到";
+    $("#ckForm").classList.add("hidden"); $("#ckDone").classList.remove("hidden");
+    $("#ckdTitle").textContent = `${lb}完成（預覽，未送出）`;
+    $("#ckdInfo").textContent = `${name}｜${taipeiNow16(Date.now())}`;
+    $("#ckdNext").textContent = type === "in" && CK.outStart ? `請記得在 ${md(CK.outStart)} ${hm(CK.outStart)} ～ ${hm(CK.outEnd)} 回來簽退` : "";
+    window.scrollTo({top:0, behavior:"smooth"});
+    return;
+  }
   try{
     const r = await api("submitCheckin", {checkinId: CK.id, name, idno, type});
     if(type === "in" && CK.outStart) ls.set("quiz.ck." + CK.id, {name, idno}); else ls.del("quiz.ck." + CK.id);
@@ -1636,6 +1695,10 @@ $("#ckpFormEl").addEventListener("submit", async e => {
   }catch(err){
     $("#ckpErr").textContent = err.message; renderCkPhase();
   }
+});
+$$("[data-sim]").forEach(b => b.onclick = () => {
+  ckSim = b.dataset.sim; $$("[data-sim]").forEach(x => x.classList.toggle("on", x === b));
+  $$('input[name="ckType"]').forEach(r => { r.checked = false; }); renderCkPhase();
 });
 $("#btnCkAgain").onclick = () => {
   if(CK) ls.del("quiz.ck." + CK.id);
@@ -1666,6 +1729,7 @@ function renderCkTable(){
       <td>${c.open ? "開放" : '<span class="hint">關閉</span>'}</td>
       <td style="white-space:nowrap">
         <button class="btn sm" data-ckedit="${esc(c.id)}">編輯</button>
+        <button class="btn sm" data-ckprev="${esc(c.id)}">預覽</button>
         <button class="btn sm" data-ckrec="${esc(c.id)}">簽到名單</button>
         <button class="btn sm" data-cklink="${esc(c.id)}">複製連結</button>
         <button class="btn sm danger" data-ckdel="${esc(c.id)}">刪除</button>
@@ -1674,6 +1738,7 @@ function renderCkTable(){
   $$("[data-ckedit]").forEach(b => b.onclick = e => { e.preventDefault(); openCk(adminCks.find(c=>c.id===b.dataset.ckedit)); });
   $$("[data-ckrec]").forEach(b => b.onclick = () => openCkRec(adminCks.find(c=>c.id===b.dataset.ckrec)));
   $$("[data-cklink]").forEach(b => b.onclick = () => copyText(ckLink(b.dataset.cklink)));
+  $$("[data-ckprev]").forEach(b => b.onclick = () => openCkPreview(adminCks.find(c=>c.id===b.dataset.ckprev)));
   $$("[data-ckdel]").forEach(b => b.onclick = () => {
     const c = adminCks.find(x=>x.id===b.dataset.ckdel);
     confirmBox("刪除簽到表", `確定刪除「${c.title}」？已簽到的紀錄會保留在 Google 試算表。`, "刪除", async ()=>{
@@ -1706,6 +1771,22 @@ function ckMark(){ ckDirty = true; $("#btnSaveCk").disabled = false; $("#ckSaveS
 ["ckTitle","ckNotes","ckInStart","ckInEnd","ckOutStart","ckOutEnd"].forEach(id => $("#"+id).addEventListener("input", ckMark));
 $("#ckOpen").onchange = ckMark;
 $("#ckQuiz").onchange = ckMark;
+function openCkPreview(c){
+  ls.set("quiz.ckPreview", { id: c.id || "preview", title: c.title || "（尚未輸入主題）", notes: c.notes || "", open: true,
+    inStart: c.inStart, inEnd: c.inEnd, outStart: c.outStart || "", outEnd: c.outEnd || "" });
+  const w = window.open(location.origin + location.pathname + "?ckpreview=1", "_blank");
+  if(!w) toast("瀏覽器擋住了新分頁，請允許彈出視窗");
+}
+$("#btnCkPreview").onclick = () => {
+  const c = ckFromForm();
+  if(!c.inStart || !c.inEnd){ toast("請先設定簽到開始與結束時間"); return; }
+  openCkPreview(c);   // 用畫面上目前的內容預覽（不用先儲存）
+};
+const ckFromForm = () => Object.assign({}, ck, {
+    title: $("#ckTitle").value.trim(), notes: $("#ckNotes").value, open: $("#ckOpen").checked, quizId: $("#ckQuiz").value,
+    inStart: fromLocalInput($("#ckInStart").value), inEnd: fromLocalInput($("#ckInEnd").value),
+    outStart: fromLocalInput($("#ckOutStart").value), outEnd: fromLocalInput($("#ckOutEnd").value)
+  });
 $("#btnSaveCk").onclick = async () => {
   const c = Object.assign({}, ck, {
     title: $("#ckTitle").value.trim(), notes: $("#ckNotes").value, open: $("#ckOpen").checked, quizId: $("#ckQuiz").value,
@@ -1831,7 +1912,7 @@ $("#btnCkReport").onclick = async () => {
 $("#orgName").textContent = ORG_NAME;
 if(!ORG_NAME) $("#orgName").classList.add("hidden");
 setAdmin(token);
-if(fixedCheckin) loadCheckinPage(); else loadList();
+if(fixedCheckin || ckPreview) loadCheckinPage(); else loadList();
 })();
 </script>
 </body>
