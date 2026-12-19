@@ -370,7 +370,7 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
             <input type="file" id="fileRoster" accept=".xlsx,.xls,.csv,.txt" class="hidden">
           </div>
         </div>
-        <div class="hint" style="margin-top:8px">第一欄姓名、第二欄單位（可省略；有標題列「姓名」「單位」也可以）。上傳後會直接儲存並取代原本的名單，不用再按「儲存測驗」。</div>
+        <div class="hint" style="margin-top:8px">欄位為「姓名」「身分證字號」（有標題列最好，沒有也會自動判斷哪一欄是身分證字號）。上傳後會直接儲存並取代原本的名單，不用再按「儲存測驗」。</div>
       </div>
       <div class="prebar hidden" id="preBar"><span id="preBarText"></span>
         <span class="row"><button class="btn sm" id="btnPreHalf">前一半設為前測題</button><button class="btn sm" id="btnPreNone">全部取消</button></span></div>
@@ -1242,18 +1242,26 @@ function renderRosterSub(){
   $("#rosterSub").textContent = roster.length ? `目前名單 ${roster.length} 人` : "尚未上傳名單";
   $("#btnRosterView").disabled = !roster.length; $("#btnRosterClear").disabled = !roster.length;
 }
+const ID_RE = /^[A-Z][0-9A-D]\d{8}$/i;
 function parseRosterRows(rows){
   rows = rows.map(r => (r || []).map(c => String(c ?? "").trim())).filter(r => r.some(Boolean));
   if(!rows.length) return [];
-  let iName = 0, iUnit = 1;
+  let iName = -1, iId = -1;
   const hn = rows[0].findIndex(x => /姓名|名字/.test(x));
-  if(hn >= 0){ iName = hn; iUnit = rows[0].findIndex(x => /單位|機構|據點/.test(x)); rows = rows.slice(1); }
-  return rows.map(r => ({ name: (r[iName] || "").replace(/\s+/g, ""), unit: iUnit >= 0 ? (r[iUnit] || "") : "" })).filter(x => x.name);
+  if(hn >= 0){ iName = hn; iId = rows[0].findIndex(x => /身分證|身份證|證號|ID/i.test(x)); rows = rows.slice(1); }
+  if(iId < 0){   // 沒有標題：找看起來像身分證字號的那一欄
+    const w = Math.max(...rows.map(r => r.length));
+    for(let c = 0; c < w && iId < 0; c++) if(c !== iName && rows.filter(r => ID_RE.test((r[c] || "").replace(/\s+/g, ""))).length >= Math.max(1, rows.length / 2)) iId = c;
+  }
+  if(iName < 0) iName = iId === 0 ? 1 : 0;
+  return rows.map(r => ({ name: (r[iName] || "").replace(/\s+/g, ""), idno: iId >= 0 ? (r[iId] || "").replace(/\s+/g, "").toUpperCase() : "" })).filter(x => x.name);
 }
 function confirmRoster(list){
   if(!list.length){ toast("沒有讀到任何姓名"); return; }
-  const preview = list.slice(0, 5).map(x => x.name + (x.unit ? `（${x.unit}）` : "")).join("、") + (list.length > 5 ? "…" : "");
-  confirmBox("更新應作答名單", `讀到 ${list.length} 人：${preview}。將取代原本的名單。`, "儲存名單", async ()=>{
+  const preview = list.slice(0, 5).map(x => x.name + (x.idno ? `（${maskId(x.idno)}）` : "")).join("、") + (list.length > 5 ? "…" : "");
+  const noId = list.filter(x => !x.idno).length, bad = list.filter(x => x.idno && !normIdNo(x.idno));
+  const warn = (noId ? `其中 ${noId} 人沒有身分證字號。` : "") + (bad.length ? `有 ${bad.length} 人身分證字號格式不正確：${bad.slice(0,5).map(x => x.name).join("、")}${bad.length > 5 ? "…" : ""}，請確認。` : "");
+  confirmBox("更新應作答名單", `讀到 ${list.length} 人：${preview}。${warn}將取代原本的名單。`, "儲存名單", async ()=>{
     try{ roster = (await api("saveRoster", {quizId: rosterQuiz, roster: list})).roster; renderRosterSub(); toast(`名單已儲存，共 ${roster.length} 人`); }
     catch(e){ toast("儲存失敗：" + e.message); }
   });
@@ -1284,13 +1292,13 @@ $("#fileRoster").onchange = async e => {
   }catch(err){ toast(err.message || "檔案格式無法辨識"); }
 };
 $("#btnRosterPaste").onclick = () => {
-  openModal("貼上名單", "從 Excel 複製「姓名」「單位」兩欄貼上，或一行一個姓名。",
-    `<textarea id="rosterText" rows="12" style="width:100%" placeholder="王小美　常春藤長照&#10;李大華　常錦長照&#10;陳美玲"></textarea>`,
+  openModal("貼上名單", "從 Excel 複製「姓名」「身分證字號」兩欄貼上。",
+    `<textarea id="rosterText" rows="12" style="width:100%" placeholder="王小美　A123456789&#10;李大華　F223456786"></textarea>`,
     [{text:"取消"}, {text:"讀取", cls:"primary", fn: () => { confirmRoster(parseRosterRows($("#rosterText").value.split(/\r?\n/).map(l => l.split(/\t|,|，/)))); return true; }}]);
 };
 $("#btnRosterView").onclick = () => {
   openModal(`應作答名單（${roster.length} 人）`, "",
-    `<div style="max-height:60vh;overflow:auto"><table><tr><th>#</th><th>姓名</th><th>單位</th></tr>${roster.map((r,i)=>`<tr><td class="hint">${i+1}</td><td>${esc(r.name)}</td><td>${esc(r.unit)}</td></tr>`).join("")}</table></div>`, [{text:"關閉"}]);
+    `<div style="max-height:60vh;overflow:auto"><table><tr><th>#</th><th>姓名</th><th>身分證字號</th></tr>${roster.map((r,i)=>`<tr><td class="hint">${i+1}</td><td>${esc(r.name)}</td><td>${esc(maskId(r.idno)) || '<span class="hint">—</span>'}</td></tr>`).join("")}</table></div>`, [{text:"關閉"}]);
 };
 $("#btnRosterClear").onclick = () => confirmBox("清空名單", "確定清空這份測驗的應作答名單？", "清空", async ()=>{
   try{ roster = (await api("saveRoster", {quizId: rosterQuiz, roster: []})).roster; renderRosterSub(); toast("已清空"); }catch(e){ toast(e.message); }
@@ -1314,13 +1322,13 @@ function buildProgress(rosterList, records, pass, mode){
   mode = mode || "exam";
   const norm = x => String(x || "").replace(/\s+/g, "");
   const byName = {};
-  const rows = rosterList.map(p => ({ name: p.name, unit: p.unit, attempts: [] }));
+  const rows = rosterList.map(p => ({ name: p.name, idno: p.idno || "", attempts: [] }));
   rows.forEach(r => { (byName[norm(r.name)] = byName[norm(r.name)] || []).push(r); });
   const extra = [];
   records.forEach(rec => {
     const c = byName[norm(rec.name)];
     if(!c){ extra.push(rec); return; }
-    const row = c.length === 1 ? c[0] : (c.find(x => x.unit && norm(x.unit) === norm(rec.unit)) || c[0]);
+    const row = c[0];   // 依姓名比對（作答者只填姓名、單位）
     row.attempts.push(rec);
   });
   const hasScore = a => a.score !== null && a.score !== undefined;
@@ -1378,16 +1386,16 @@ function renderProgress2(){
   const tagOf = st => st === "未作答" ? '<span class="tag bad">未作答</span>' : st === "未做後測" ? '<span class="tag pre">未做後測</span>' : st === "未達標" ? '<span class="tag warn">未達標</span>' : `<span class="tag ok">${st}</span>`;
   const dash = '<span class="hint">—</span>';
   const sc = v => v === null ? dash : `<b style="color:${v >= pass ? "var(--ok)" : "var(--bad)"}">${v}</b>`;
-  const head = mode === "survey" ? ["姓名","單位","狀態","填寫次數","最後送出"]
-    : mode === "prepost" ? ["姓名","單位","狀態","前測","後測最高分","進步","後測次數","最後交卷"]
-    : ["姓名","單位","狀態","最高分","作答次數","最後交卷"];
+  const head = mode === "survey" ? ["姓名","身分證字號","狀態","填寫次數","最後送出"]
+    : mode === "prepost" ? ["姓名","身分證字號","狀態","前測","後測最高分","進步","後測次數","最後交卷"]
+    : ["姓名","身分證字號","狀態","最高分","作答次數","最後交卷"];
   const cells = r => mode === "survey" ? [tagOf(r.status), r.count || '<span class="hint">0</span>']
     : mode === "prepost" ? [tagOf(r.status), r.preDone ? (r.pre === null ? "已完成" : r.pre) : '<span class="tag bad">未做</span>', sc(r.best),
         r.gain === null ? dash : `<b style="color:${r.gain > 0 ? "var(--ok)" : r.gain < 0 ? "var(--bad)" : "var(--muted)"}">${r.gain > 0 ? "+" : ""}${r.gain}</b>`, r.count || '<span class="hint">0</span>']
     : [tagOf(r.status), sc(r.best), r.count || '<span class="hint">0</span>'];
   $("#progTable").innerHTML = !rows.length ? "" : !list.length ? `<tr><td class="empty">沒有符合的人</td></tr>` :
     `<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>` + list.map(r => `<tr>
-      <td>${esc(r.name)}</td><td>${esc(r.unit) || dash}</td>${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("");
+      <td>${esc(r.name)}</td><td>${esc(maskId(r.idno)) || dash}</td>${cells(r).map(c => `<td>${c}</td>`).join("")}<td class="hint">${esc(r.last) || "—"}</td></tr>`).join("");
   $("#progExtra").innerHTML = extra.length ? `<div class="hint">另有 ${extra.length} 筆作答者不在名單中（可能是姓名打錯或名單外人員）：${
     [...new Set(extra.map(r => r.name + (r.unit ? `（${r.unit}）` : "")))].map(esc).join("、")}</div>` : "";
 }
@@ -1396,9 +1404,9 @@ $("#btnProgReload").onclick = () => prog && openProgress(prog.quiz);
 $("#btnProgCsv").onclick = () => {
   if(!prog || !prog.rows.length){ toast("沒有名單資料"); return; }
   const t = prog.quiz.title, m = prog.mode, v = x => x === null || x === undefined ? "" : x;
-  const rows = m === "survey" ? [["問卷名稱","姓名","單位","狀態","填寫次數","最後送出時間"]].concat(prog.rows.map(r => [t, r.name, r.unit, r.status, r.count, r.last]))
-    : m === "prepost" ? [["測驗名稱","姓名","單位","狀態","前測分數","後測最高分","進步分數","後測次數","最後交卷時間"]].concat(prog.rows.map(r => [t, r.name, r.unit, r.status, r.preDone ? v(r.pre) : "未做", v(r.best), v(r.gain), r.count, r.last]))
-    : [["測驗名稱","姓名","單位","狀態","最高分","作答次數","最後交卷時間"]].concat(prog.rows.map(r => [t, r.name, r.unit, r.status, v(r.best), r.count, r.last]));
+  const rows = m === "survey" ? [["問卷名稱","姓名","身分證字號","狀態","填寫次數","最後送出時間"]].concat(prog.rows.map(r => [t, r.name, r.idno, r.status, r.count, r.last]))
+    : m === "prepost" ? [["測驗名稱","姓名","身分證字號","狀態","前測分數","後測最高分","進步分數","後測次數","最後交卷時間"]].concat(prog.rows.map(r => [t, r.name, r.idno, r.status, r.preDone ? v(r.pre) : "未做", v(r.best), v(r.gain), r.count, r.last]))
+    : [["測驗名稱","姓名","身分證字號","狀態","最高分","作答次數","最後交卷時間"]].concat(prog.rows.map(r => [t, r.name, r.idno, r.status, v(r.best), r.count, r.last]));
   download(`完成狀況_${t}_${stamp()}.csv`, toCSV(rows), "text/csv");
 };
 
