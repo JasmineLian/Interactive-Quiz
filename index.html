@@ -1011,14 +1011,13 @@ let bank = null, bankDirty = false;   // bank = 正在編輯的那份測驗
 const quizLink = (id, stage) => location.origin + location.pathname + "?quiz=" + encodeURIComponent(id) + (stage ? "&stage=" + stage : "");
 const KIND_TAG = q => q.kind === "survey" ? '<span class="tag neu">問卷</span>' : q.prepost ? '<span class="tag pre">前後測</span>' : '<span class="tag ok">測驗</span>';
 function showLinks(q){
-  if(!q.prepost){ copyLink(quizLink(q.id)); return; }
+  if(!q.prepost){ copyText(quizLink(q.id)); return; }
   const box = "flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:9px;font:inherit";
   openModal("作答連結", "前測、後測各一條連結，分別在課前、課後發給學員。",
     ["pre","post"].map(st => `<label class="f">${STAGE_LABEL[st]}連結</label><div class="row" style="flex-wrap:nowrap">
-      <input type="text" readonly data-lnk="${st}" style="${box}" onclick="this.select()">
+      <input type="text" readonly value="${esc(quizLink(q.id, st))}" style="${box}" onclick="this.select()">
       <button class="btn sm" data-cpl="${st}">複製</button></div>`).join(""), [{text:"關閉"}]);
-  $$("[data-lnk]").forEach(i => fillShort(i, quizLink(q.id, i.dataset.lnk)));
-  $$("[data-cpl]").forEach(b => b.onclick = () => copyLink(quizLink(q.id, b.dataset.cpl)));
+  $$("[data-cpl]").forEach(b => b.onclick = () => copyText(quizLink(q.id, b.dataset.cpl)));
 }
 
 async function loadAdminData(){
@@ -1098,21 +1097,6 @@ $("#btnNewQuiz").onclick = () => {
     }}]);
   setTimeout(()=>{ const i = $("#nqTitle"); if(i) i.focus(); }, 30);
 };
-/* 短網址：由後台產生 TinyURL，產生過的記在瀏覽器，失敗時用原網址 */
-const shortCache = ls.get("quiz.shortLinks", {});
-async function shortLink(url){
-  if(shortCache[url]) return shortCache[url];
-  try{
-    const j = await api("shorten", {url});
-    if(j.short && j.short !== url){ shortCache[url] = j.short; ls.set("quiz.shortLinks", shortCache); }
-    return j.short || url;
-  }catch(e){ return url; }
-}
-async function copyLink(url){ toast("產生短網址中…"); copyText(await shortLink(url)); }
-function fillShort(el, url){   // 先顯示原網址，短網址好了再換
-  el.dataset.long = url; el.value = shortCache[url] || url;
-  if(!shortCache[url]) shortLink(url).then(sh => { if(el.dataset.long === url) el.value = sh; });
-}
 async function copyText(t){
   try{ await navigator.clipboard.writeText(t); toast("已複製連結"); }
   catch(e){ openModal("作答連結", "請手動複製：", `<input type="text" value="${esc(t)}" readonly style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font:inherit" onclick="this.select()">`, [{text:"關閉"}]); }
@@ -1207,8 +1191,8 @@ $("#btnSaveBank").onclick = async () => {
   }
 };
 $("#btnReloadBank").onclick = () => { const id = bank.id; bankDirty ? confirmBox("放棄修改", "尚未儲存的修改都會消失。", "放棄並重新載入", ()=>openQuiz(id)) : openQuiz(id); };
-$("#btnCopyLink").onclick = () => bank && copyLink(quizLink(bank.id, bank.prepost ? "pre" : ""));
-$("#btnCopyLinkPost").onclick = () => bank && copyLink(quizLink(bank.id, "post"));
+$("#btnCopyLink").onclick = () => bank && copyText(quizLink(bank.id, bank.prepost ? "pre" : ""));
+$("#btnCopyLinkPost").onclick = () => bank && copyText(quizLink(bank.id, "post"));
 const halfCount = n => Math.ceil(n / 2);
 
 function renderBank(){
@@ -1229,9 +1213,9 @@ function renderBank(){
   $("#setPass").value = bank.pass ?? 60;
   $("#setReview").value = bank.reviewMode || "result";
   $("#quizLinkLabel").textContent = pp ? "前測連結" : "作答專屬連結";
-  fillShort($("#quizLink"), quizLink(bank.id, pp ? "pre" : ""));
+  $("#quizLink").value = quizLink(bank.id, pp ? "pre" : "");
   $("#postLinkBox").classList.toggle("hidden", !pp);
-  if(pp) fillShort($("#quizLinkPost"), quizLink(bank.id, "post"));
+  $("#quizLinkPost").value = quizLink(bank.id, "post");
   const nPre = bank.questions.filter(q=>q.pre).length, nAll = bank.questions.length;
   $("#preBar").classList.toggle("hidden", !pp);
   $("#preBarText").innerHTML = `前測 <b>${nPre}</b> 題（勾選「前測題」的題目）｜後測 <b>${nAll}</b> 題（全部）` +
@@ -1784,7 +1768,7 @@ function renderCkTable(){
     </tr>`).join("");
   $$("[data-ckedit]").forEach(b => b.onclick = e => { e.preventDefault(); openCk(adminCks.find(c=>c.id===b.dataset.ckedit)); });
   $$("[data-ckrec]").forEach(b => b.onclick = () => openCkRec(adminCks.find(c=>c.id===b.dataset.ckrec)));
-  $$("[data-cklink]").forEach(b => b.onclick = () => copyLink(ckLink(b.dataset.cklink)));
+  $$("[data-cklink]").forEach(b => b.onclick = () => copyText(ckLink(b.dataset.cklink)));
   $$("[data-ckprev]").forEach(b => b.onclick = () => openCkPreview(adminCks.find(c=>c.id===b.dataset.ckprev)));
   $$("[data-ckdel]").forEach(b => b.onclick = () => {
     const c = adminCks.find(x=>x.id===b.dataset.ckdel);
@@ -1809,7 +1793,7 @@ function openCk(c){
   $("#ckInStart").value = toLocalInput(ck.inStart); $("#ckInEnd").value = toLocalInput(ck.inEnd);
   $("#ckOutStart").value = toLocalInput(ck.outStart); $("#ckOutEnd").value = toLocalInput(ck.outEnd);
   $("#ckLinkBox").classList.toggle("hidden", !ck.id);
-  $("#ckRosterBox").classList.toggle("hidden", !ck.id); if(ck.id) loadRoster(ck.id, "ck"); if(ck.id) fillShort($("#ckLink"), ckLink(ck.id)); else $("#ckLink").value = "";
+  $("#ckRosterBox").classList.toggle("hidden", !ck.id); if(ck.id) loadRoster(ck.id, "ck"); $("#ckLink").value = ck.id ? ckLink(ck.id) : "";
   $("#btnSaveCk").disabled = true;
   $("#ckSaveState").textContent = ck.id ? "修改後請按「儲存簽到表」" : "填好後按「儲存簽到表」，就會產生專屬連結"; $("#ckSaveState").style.color = "";
   window.scrollTo({top:0});
@@ -1851,7 +1835,7 @@ $("#btnSaveCk").onclick = async () => {
     $("#btnSaveCk").disabled = false; $("#ckSaveState").textContent = "儲存失敗：" + e.message; $("#ckSaveState").style.color = "var(--bad)";
   }
 };
-$("#btnCopyCk").onclick = () => ck && ck.id && copyLink(ckLink(ck.id));
+$("#btnCopyCk").onclick = () => ck && ck.id && copyText(ckLink(ck.id));
 $$(".ckBack").forEach(a => a.onclick = e => { e.preventDefault();
   ckDirty ? confirmBox("返回簽到表清單", "有尚未儲存的修改，返回後會遺失。", "仍要返回", showCkHome) : showCkHome();
 });
