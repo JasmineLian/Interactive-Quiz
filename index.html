@@ -165,6 +165,7 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
       <h2>開始測驗</h2>
       <p class="sub" style="margin-bottom:10px">請填寫姓名與單位後開始作答。</p>
       <div class="chips"><span class="chip">免登入帳號</span><span class="chip">登入時間自動記錄</span><span class="chip">交卷前可修改姓名</span></div>
+      <div class="ck-notes hidden" id="quizIntro" style="margin-top:4px"></div>
       <form id="loginForm" autocomplete="off">
         <div id="quizPick" class="hidden">
           <label class="f" for="inQuiz" style="margin-top:0">測驗</label>
@@ -230,6 +231,7 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
         </div>
         <div class="score" id="rScore"><span></span></div>
       </div>
+      <div class="ck-notes hidden" id="rOutro" style="margin:16px 0 0"></div>
       <div class="row" style="margin-top:16px">
         <span class="hint" style="color:var(--ok)">✓ 成績已送出</span>
         <button class="btn primary" id="btnAgain" style="margin-left:auto">下一位作答</button>
@@ -248,6 +250,8 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
           <button type="button" class="pill" data-sim="in">簽到時間</button>
           <button type="button" class="pill" data-sim="out">簽退時間</button>
         </div>
+        <label class="row" style="cursor:pointer;align-items:flex-start;flex-wrap:nowrap"><input type="checkbox" id="ckpReal" style="margin-top:3px">
+          <span>實際送出測試資料（會寫入「簽到紀錄」並標記「測試」，可在簽到名單刪除；不受時間限制）<span id="ckpRealHint" class="hint"></span></span></label>
       </div>
       <h2 id="ckpTitle">載入中…</h2>
       <p class="sub" id="ckpDate" style="margin-bottom:14px"></p>
@@ -364,6 +368,10 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
           <label><input type="checkbox" id="setAskId" style="accent-color:var(--brand)"> 身分證字號</label>
         </div>
         <div class="hint" style="margin-top:4px">勾選身分證字號時，完成狀況與簽到表會用身分證字號比對名單，最準確。</div>
+        <label class="f" for="setIntro">作答前提示 <span class="hint" style="font-weight:400">（顯示在作答登入頁，例如作答說明、注意事項）</span></label>
+        <textarea id="setIntro" rows="4" placeholder="例：本測驗共 10 題，答對 6 題以上即通過。&#10;請使用本名作答，交卷後無法修改。"></textarea>
+        <label class="f" for="setOutro">作答後提示 <span class="hint" style="font-weight:400">（顯示在交卷結果頁，例如感謝語、後續安排）</span></label>
+        <textarea id="setOutro" rows="4" placeholder="例：感謝您的參與！&#10;未達標者請於一週內重新作答。"></textarea>
         <div id="scoreBox">
         <label class="f" for="setPass">及格（達標）分數</label>
         <input type="text" id="setPass" inputmode="numeric" style="max-width:120px">
@@ -649,6 +657,7 @@ function refreshPick(){
     if(!qs.length){ notice("目前沒有開放的測驗，請洽管理員", true); $("#btnStart").disabled = true; return; }
   }
   setIdMode(q);
+  $("#quizIntro").textContent = q && q.intro ? q.intro : ""; $("#quizIntro").classList.toggle("hidden", !(q && q.intro && q.intro.trim()));
   notice(q ? "" : "請選擇測驗");
   $("#btnStart").disabled = !q;
 }
@@ -843,6 +852,7 @@ function showResult(r){
     $("#rVerdict").className = "verdict " + (r.passed ? "pass" : "fail");
     $("#rVerdict").textContent = r.passed ? "✓ 及格，做得很好！" : "未達及格分數，再複習一下重點吧";
   }
+  $("#rOutro").textContent = r.outro || ""; $("#rOutro").classList.toggle("hidden", !(r.outro || "").trim());
   $("#rInfo").textContent = `${S.name}${whoText() ? `（${whoText()}）` : ""}｜登入 ${S.loginAt}｜交卷 ${r.submitAt}｜用時 ${fmtDur(S.payload.seconds)}`;
   const tagOf = it => it.type === "text"
     ? `<span class="tag neu" style="flex-shrink:0;margin-top:2px">${it.answered ? "已作答" : "未作答"}</span>`
@@ -1197,6 +1207,7 @@ function renderBank(){
   $("#postOpenWrap").classList.toggle("hidden", !pp);
   $("#setPostOpen").checked = !!bank.postOpen;
   $("#setAskUnit").checked = bank.askUnit !== false; $("#setAskId").checked = !!bank.askId;
+  $("#setIntro").value = bank.intro || ""; $("#setOutro").value = bank.outro || "";
   $("#scoreBox").classList.toggle("hidden", survey);
   $("#reviewHint").classList.toggle("hidden", !pp);
   $("#setPass").value = bank.pass ?? 60;
@@ -1285,6 +1296,8 @@ $("#setOpen").onchange = e => { bank.open = e.target.checked; markDirty(); };
 $("#setPostOpen").onchange = e => { bank.postOpen = e.target.checked; markDirty(); };
 $("#setAskUnit").onchange = e => { bank.askUnit = e.target.checked; markDirty(); };
 $("#setAskId").onchange = e => { bank.askId = e.target.checked; markDirty(); };
+$("#setIntro").oninput = e => { bank.intro = e.target.value; markDirty(); };
+$("#setOutro").oninput = e => { bank.outro = e.target.value; markDirty(); };
 $("#setKind").onchange = e => { bank.kind = e.target.value; if(bank.kind === "survey"){ bank.prepost = false; bank.postOpen = false; } markDirty(); renderBank(); };
 $("#setPrepost").onchange = e => {
   bank.prepost = e.target.checked;
@@ -1609,7 +1622,7 @@ const maskId = s => s && s.length >= 10 ? s.slice(0,3) + "****" + s.slice(7) : s
 /* ---------- 學員簽到頁 ---------- */
 let CK = null, ckOffset = 0, ckTimer = null;
 const ckPreview = (()=>{ try{ return new URLSearchParams(location.search).get("ckpreview") === "1"; }catch(e){ return false; } })();
-let ckSim = "";   // 預覽時模擬的時段："" 實際時間、"in" 簽到、"out" 簽退
+let ckSim = "", previewToken = "";   // 預覽時模擬的時段："" 實際時間、"in" 簽到、"out" 簽退
 async function loadCheckinPage(){
   $("#tab-quiz").classList.add("hidden"); $("#adminEntry").classList.add("hidden");
   $("#tab-ckpub").classList.remove("hidden");
@@ -1617,7 +1630,12 @@ async function loadCheckinPage(){
     if(ckPreview){
       CK = ls.get("quiz.ckPreview", null); ckOffset = 0;
       if(!CK) throw new Error("沒有可預覽的簽到表，請從管理頁面按「預覽」開啟");
+      previewToken = CK.token || ""; delete CK.token; ls.set("quiz.ckPreview", CK);   // 登入憑證只留在這個分頁的記憶體
       $("#ckpPreview").classList.remove("hidden");
+      const canReal = CK.id !== "preview" && !!previewToken;
+      $("#ckpReal").disabled = !canReal;
+      $("#ckpRealHint").textContent = canReal ? "" : CK.id === "preview" ? "　※ 簽到表要先儲存才能實際送出" : "　※ 請從管理頁面重新按「預覽」";
+      $("#ckpReal").onchange = renderCkPhase;
     } else {
       const j = await api("getCheckin", {checkinId: fixedCheckin});
       CK = j.checkin; ckOffset = j.nowMs - Date.now();
@@ -1641,6 +1659,7 @@ function ckPhaseNow(){
   const now = taipeiNow16(Date.now() + ckOffset);
   const within = (a, b) => !!a && !!b && now >= a && now <= b;
   if(ckPreview && ckSim) return { now, canIn: ckSim === "in", canOut: ckSim === "out" && !!CK.outStart, sim: true };
+  if(ckPreview && $("#ckpReal").checked) return { now, canIn: true, canOut: !!CK.outStart, sim: true };   // 測試送出：簽到簽退都可選
   return { now, canIn: CK.open && within(CK.inStart, CK.inEnd), canOut: CK.open && within(CK.outStart, CK.outEnd) };
 }
 function renderCkPhase(){
@@ -1649,7 +1668,8 @@ function renderCkPhase(){
   const both = p.canIn && p.canOut;
   $("#ckpTypeBox").classList.toggle("hidden", !both);
   let type = both ? ($$('input[name="ckType"]').find(x=>x.checked)||{}).value : (p.canIn ? "in" : p.canOut ? "out" : "");
-  if(p.sim) ckStatus(!!type, type ? `（模擬）現在是${type === "in" ? `上課簽到時間（${hm(CK.inEnd)} 截止）` : `下課簽退時間（${hm(CK.outEnd)} 截止）`}` : "（模擬）這份簽到表沒有設定簽退時間");
+  if(p.sim && p.canIn && p.canOut) ckStatus(true, "（測試）請選擇要測試簽到或簽退");
+  else if(p.sim) ckStatus(!!type, type ? `（模擬）現在是${type === "in" ? `上課簽到時間（${hm(CK.inEnd)} 截止）` : `下課簽退時間（${hm(CK.outEnd)} 截止）`}` : "（模擬）這份簽到表沒有設定簽退時間");
   else if(!CK.open) ckStatus(false, "這份簽到表目前未開放");
   else if(both) ckStatus(true, "現在可以簽到或簽退，請選擇");
   else if(p.canIn) ckStatus(true, `現在是上課簽到時間（${hm(CK.inEnd)} 截止）`);
@@ -1675,6 +1695,17 @@ $("#ckpFormEl").addEventListener("submit", async e => {
   if(!type){ $("#ckpErr").textContent = "請選擇簽到或簽退"; return; }
   $("#ckpId").value = idno;
   const btn = $("#btnCkSubmit"); btn.disabled = true; btn.textContent = "送出中…";
+  if(ckPreview && $("#ckpReal").checked){   // 預覽＋實際送出測試資料
+    try{
+      const r = await api("testCheckin", {token: previewToken, checkinId: CK.id, name, idno, type});
+      $("#ckForm").classList.add("hidden"); $("#ckDone").classList.remove("hidden");
+      $("#ckdTitle").textContent = `${r.typeLabel}完成（測試資料已寫入）`;
+      $("#ckdInfo").textContent = `${r.name}｜${r.time}`;
+      $("#ckdNext").textContent = "到管理頁面的「簽到名單」按重新整理即可看到，該筆會標示「測試」";
+      window.scrollTo({top:0, behavior:"smooth"});
+    }catch(err){ $("#ckpErr").textContent = err.message; renderCkPhase(); }
+    return;
+  }
   if(ckPreview){   // 預覽：不呼叫後台
     const lb = type === "out" ? "簽退" : "簽到";
     $("#ckForm").classList.add("hidden"); $("#ckDone").classList.remove("hidden");
@@ -1772,7 +1803,7 @@ function ckMark(){ ckDirty = true; $("#btnSaveCk").disabled = false; $("#ckSaveS
 $("#ckOpen").onchange = ckMark;
 $("#ckQuiz").onchange = ckMark;
 function openCkPreview(c){
-  ls.set("quiz.ckPreview", { id: c.id || "preview", title: c.title || "（尚未輸入主題）", notes: c.notes || "", open: true,
+  ls.set("quiz.ckPreview", { token, id: c.id || "preview", title: c.title || "（尚未輸入主題）", notes: c.notes || "", open: true,
     inStart: c.inStart, inEnd: c.inEnd, outStart: c.outStart || "", outEnd: c.outEnd || "" });
   const w = window.open(location.origin + location.pathname + "?ckpreview=1", "_blank");
   if(!w) toast("瀏覽器擋住了新分頁，請允許彈出視窗");
@@ -1829,8 +1860,8 @@ function bestScores(){
 function ckRoster(){
   const by = {};
   ckRecs.forEach(r => {
-    const k = r.idno || r.name;
-    const p = by[k] = by[k] || { name:r.name, idno:r.idno, inTime:"", outTime:"", ids:[] };
+    const k = (r.test ? "T|" : "") + (r.idno || r.name);
+    const p = by[k] = by[k] || { name:r.name, idno:r.idno, inTime:"", outTime:"", ids:[], test: !!r.test };
     p.ids.push(r.id); if(r.name) p.name = r.name;
     if(r.type === "簽到" && !p.inTime) p.inTime = r.time;
     if(r.type === "簽退" && !p.outTime) p.outTime = r.time;
@@ -1841,6 +1872,7 @@ function ckRoster(){
   ckRosterList.forEach((r, i) => { if(r.idno) rById[r.idno.toUpperCase()] = i; else (rByName[nmKey(r.name)] = rByName[nmKey(r.name)] || []).push(i); });
   const people = Object.values(by);
   people.forEach(p => {
+    if(p.test){ p.inList = true; return; }   // 測試資料不參與名單比對
     let i = p.idno && rById[p.idno.toUpperCase()];
     if(i === undefined) i = (rByName[nmKey(p.name)] || []).find(j => !used.has(j));
     if(i !== undefined){ used.add(i); p.inList = true; } else p.inList = false;
@@ -1850,16 +1882,17 @@ function ckRoster(){
   return people.map(p => Object.assign(p, {
     status: p.inTime && (p.outTime || !needOut) ? "完成" : p.inTime ? "未簽退" : p.outTime ? "未簽到" : "未出席",
     score: p.idno && ("id:" + p.idno.toUpperCase()) in best ? best["id:" + p.idno.toUpperCase()] : ("nm:" + nmKey(p.name)) in best ? best["nm:" + nmKey(p.name)] : undefined
-  })).map(p => Object.assign(p, { note: !hasRoster ? "" : !p.inList ? "名單外" : p.status === "未出席" ? "未出席" : "" }))
+  })).map(p => Object.assign(p, { note: p.test ? "測試" : !hasRoster ? "" : !p.inList ? "名單外" : p.status === "未出席" ? "未出席" : "" }))
     .sort((a,b) => (a.status === "未出席") - (b.status === "未出席") || (a.inTime || a.outTime).localeCompare(b.inTime || b.outTime));
 }
 function renderCkRec(){
-  const list = ckRoster(), came = list.filter(p => p.status !== "未出席"), done = came.filter(p=>p.status==="完成").length, linked = !!ckQuizInfo;
+  const list = ckRoster(), came = list.filter(p => p.status !== "未出席" && !p.test), done = came.filter(p=>p.status==="完成").length, linked = !!ckQuizInfo;
   const scored = came.filter(p => p.score !== undefined).length, outside = came.filter(p => p.inList === false && ckRosterList.length).length;
-  const absent = list.length - came.length;
+  const absent = list.filter(p => p.status === "未出席").length, tests = list.filter(p => p.test).length;
   $("#ckRecSub").textContent = (came.length ? `簽到 ${came.length} 人｜完成 ${done} 人｜未完成 ${came.length - done} 人` : "尚無人簽到") +
     (ckRosterList.length ? `｜名單 ${ckRosterList.length} 人${ckRosterFrom === "quiz" ? "（沿用關聯測驗）" : ""}：未出席 ${absent} 人、名單外 ${outside} 人` : "") +
-    (linked ? `｜關聯測驗：${ckQuizInfo.title}${ckQuizInfo.prepost ? "（後測）" : ""}，已作答 ${scored} 人` : "");
+    (linked ? `｜關聯測驗：${ckQuizInfo.title}${ckQuizInfo.prepost ? "（後測）" : ""}，已作答 ${scored} 人` : "") +
+    (tests ? `｜測試資料 ${tests} 筆（不列入統計與匯出，可刪除）` : "");
   $("#btnCkReport").classList.toggle("hidden", !linked);
   const ids = new Set(list.filter(p => p.idno).map(p => p.idno.toUpperCase())), names = new Set(list.map(p => nmKey(p.name)));
   const extra = [...new Set((ckScores || []).filter(r => r.idno ? !ids.has(r.idno.toUpperCase()) : !names.has(nmKey(r.name))).map(r => r.name))];
@@ -1869,7 +1902,7 @@ function renderCkRec(){
   const sc = p => p.score === undefined ? '<span class="tag bad">未作答</span>' : p.score === null ? "已作答" : `<b>${p.score}</b>`;
   const stTag = st => st === "完成" ? '<span class="tag ok">完成</span>' : st === "未出席" ? '<span class="tag neu">未出席</span>' : `<span class="tag bad">${st}</span>`;
   t.innerHTML = `<tr><th>姓名</th><th>身分證字號</th><th>簽到時間</th><th>簽退時間</th><th>狀態</th>${linked ? "<th>分數</th>" : ""}<th></th></tr>` + list.map((p,i)=>`
-    <tr${p.note === "名單外" ? ' style="background:#FFF8EC"' : ""}><td>${esc(p.name)}${p.note === "名單外" ? ' <span class="tag warn">名單外</span>' : ""}</td><td>${esc(maskId(p.idno)) || '<span class="hint">—</span>'}</td><td>${esc(p.inTime) || '<span class="hint">—</span>'}</td><td>${esc(p.outTime) || '<span class="hint">—</span>'}</td>
+    <tr${p.note === "名單外" ? ' style="background:#FFF8EC"' : p.test ? ' style="background:#F4F5F4;color:var(--muted)"' : ""}><td>${esc(p.name)}${p.note === "名單外" ? ' <span class="tag warn">名單外</span>' : ""}${p.test ? ' <span class="tag neu">測試</span>' : ""}</td><td>${esc(maskId(p.idno)) || '<span class="hint">—</span>'}</td><td>${esc(p.inTime) || '<span class="hint">—</span>'}</td><td>${esc(p.outTime) || '<span class="hint">—</span>'}</td>
     <td>${stTag(p.status)}</td>${linked ? `<td>${p.status === "未出席" && p.score === undefined ? '<span class="hint">—</span>' : sc(p)}</td>` : ""}
     <td>${p.ids.length ? `<button class="btn sm danger" data-ckrdel="${i}">刪除</button>` : ""}</td></tr>`).join("");
   $$("[data-ckrdel]").forEach(b => b.onclick = () => {
@@ -1890,7 +1923,7 @@ $("#btnCkRecCsv").onclick = () => {
 /* 簽到＋成績總表：欄位同紙本格式 */
 const shortTime = t => { const m = String(t || "").match(/^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})/); return m ? `${m[1]}/${+m[2]}/${+m[3]} ${+m[4]}:${m[5]}` : ""; };
 function ckReportRows(){
-  const list = ckRoster();
+  const list = ckRoster().filter(p => !p.test);
   const withNote = ckRosterList.length > 0;
   const head = ["姓名(本名)", "身分證字號", `上課簽到(${hm(ck.inEnd)}前)`].concat(ck.outStart ? [`下課簽退(${hm(ck.outEnd)}前)`] : []).concat(["分數"], withNote ? ["備註"] : []);
   return [head].concat(list.map(p => [p.name, p.idno, shortTime(p.inTime)].concat(ck.outStart ? [shortTime(p.outTime)] : [])
