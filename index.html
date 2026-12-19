@@ -800,20 +800,30 @@ $("#loginForm").addEventListener("submit", async e => {
 const isAnswered = i => { const a = S.ans[i], q = S.qs[i];
   if(q.type === "matrix") return q.required ? a.v.every(x => x !== null) : a.v.some(x => x !== null) || a.c.length > 0;
   return Array.isArray(a) ? a.length > 0 : a !== null && a !== undefined && String(a).trim() !== ""; };
-const missingRequired = () => S.qs.map((q,i)=>i).filter(i => S.qs[i].required && !isAnswered(i));
+/* 顯示條件：前面某題選了指定選項，這題才出現 */
+function isVisible(i){
+  const c = S.qs[i].cond; if(!c) return true;
+  const j = S.qs.findIndex(x => x.id === c.q);
+  if(j < 0 || j >= i || !isVisible(j)) return false;
+  return Array.isArray(S.ans[j]) && S.ans[j].includes(c.opt);
+}
+const visList = () => S.qs.map((_,i)=>i).filter(isVisible);
+const missingRequired = () => visList().filter(i => S.qs[i].required && !isAnswered(i));
 function renderProgress(){
-  const n = S.qs.length, answered = S.qs.filter((_,i)=>isAnswered(i)).length;
+  const vis = visList(), n = vis.length, answered = vis.filter(i=>isAnswered(i)).length;
   $("#qAnswered").textContent = `已作答 ${answered} 題`;
   $("#qBar").style.width = (answered/n*100) + "%";
-  $("#qDots").innerHTML = S.qs.map((q,i)=>{
+  $("#qDots").innerHTML = vis.map((i,k)=>{
+    const q = S.qs[i];
     const cls = [isAnswered(i) ? "done" : "", i===S.cur ? "cur" : "", S.showMiss && q.required && !isAnswered(i) ? "miss" : ""].join(" ");
-    return `<button class="${cls}" data-i="${i}" title="${q.required ? "必填" : ""}">${i+1}</button>`;
+    return `<button class="${cls}" data-i="${i}" title="${q.required ? "必填" : ""}">${k+1}</button>`;
   }).join("");
   $$("#qDots button").forEach(b => b.onclick = () => { S.cur = +b.dataset.i; renderQ(); });
 }
 function renderQ(){
   const q = S.qs[S.cur], n = S.qs.length;
-  $("#qCounter").textContent = `第 ${S.cur+1} / ${n} 題`;
+  const vis = visList(), pos = vis.indexOf(S.cur);
+  $("#qCounter").textContent = `第 ${pos+1} / ${vis.length} 題`;
   $("#qType").textContent = TYPE_LABEL[q.type];
   $("#qText").innerHTML = esc(q.text) + (q.required ? `<span class="req">＊必填</span>` : "");
   $("#qSection").innerHTML = q.section ? `<b>${esc(q.section.title)}</b>${q.section.desc ? `<div>${esc(q.section.desc)}</div>` : ""}` : "";
@@ -873,8 +883,8 @@ function renderQ(){
       };
     }
   }
-  $("#btnPrev").disabled = S.cur === 0;
-  $("#btnNext").disabled = S.cur === n-1;
+  $("#btnPrev").disabled = pos <= 0;
+  $("#btnNext").disabled = pos >= vis.length-1;
   renderProgress();
 }
 function setMetaWho(){
@@ -883,8 +893,8 @@ function setMetaWho(){
   $("#mUnit").textContent = [S.askUnit ? S.unit : "", S.byId ? maskId(S.idno) : ""].filter(Boolean).join("／");
 }
 const whoText = () => [S.askUnit ? S.unit : "", S.byId ? maskId(S.idno) : ""].filter(Boolean).join("／");
-$("#btnPrev").onclick = () => { if(S.cur>0){ S.cur--; renderQ(); } };
-$("#btnNext").onclick = () => { if(S.cur<S.qs.length-1){ S.cur++; renderQ(); } };
+$("#btnPrev").onclick = () => { const v = visList(), p = v.indexOf(S.cur); if(p>0){ S.cur = v[p-1]; renderQ(); } };
+$("#btnNext").onclick = () => { const v = visList(), p = v.indexOf(S.cur); if(p<v.length-1){ S.cur = v[p+1]; renderQ(); } };
 $("#lnkEditName").onclick = e => {
   e.preventDefault();
   openModal("修改姓名", "", `<input type="text" id="edName" maxlength="50" value="${esc(S.name)}" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font:inherit"><div class="err" id="edErr"></div>`,
@@ -902,9 +912,9 @@ $("#btnSubmit").onclick = () => {
     toast(`第 ${miss.map(i=>i+1).join("、")} 題為必填，請作答後再交卷`);
     return;
   }
-  const noOther = S.qs.findIndex((q,i) => q.other && Array.isArray(S.ans[i]) && S.ans[i].includes(q.options.length) && !String(S.other[i] || "").trim());
+  const noOther = S.qs.findIndex((q,i) => isVisible(i) && q.other && Array.isArray(S.ans[i]) && S.ans[i].includes(q.options.length) && !String(S.other[i] || "").trim());
   if(noOther >= 0){ S.cur = noOther; renderQ(); toast(`第 ${noOther+1} 題選了「其他」，請填寫內容`); return; }
-  const left = S.qs.filter((_,i)=>!isAnswered(i)).length;
+  const left = visList().filter(i=>!isAnswered(i)).length;
   const locked = meta.unitsLocked && (meta.units||[]).length;
   const box = "width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font:inherit";
   const what = ["姓名", S.askUnit ? "單位" : "", S.byId ? "身分證字號" : ""].filter(Boolean).join("、");
@@ -927,7 +937,7 @@ $("#btnSubmit").onclick = () => {
 
 function payload(){
   const answers = {};
-  S.qs.forEach((q,i) => { answers[q.id] = S.ans[i]; if(q.other && Array.isArray(S.ans[i]) && S.ans[i].includes(q.options.length)) answers[q.id + "__other"] = String(S.other[i] || "").trim(); });
+  S.qs.forEach((q,i) => { if(!isVisible(i)) return; answers[q.id] = S.ans[i]; if(q.other && Array.isArray(S.ans[i]) && S.ans[i].includes(q.options.length)) answers[q.id + "__other"] = String(S.other[i] || "").trim(); });
   return { quizId:S.quizId, stage:S.stage, name:S.name, unit:S.unit, idno:S.idno, loginAt:S.loginAt, seconds: Math.floor((Date.now()-S.loginDate)/1000), answers };
 }
 async function send(){
@@ -1318,10 +1328,25 @@ async function openQuiz(id, preloaded){
     renderBank(); window.scrollTo({top:0});
   }catch(e){ toast(e.message); showBankHome(); }
 }
+/* 編輯器：顯示條件下拉選單（只能選前面的單選、複選、是非題） */
+const qNo = i => bank.questions.slice(0, i + 1).filter(x => x.type !== "section").length;   // 題號（不算說明區段，跟作答者看到的一樣）
+function condSelect(q, i){
+  if(q.type === "section") return "";
+  const prev = bank.questions.slice(0, i).map((p, j) => ({ p, j })).filter(x => ["single","multi","tf"].includes(x.p.type) && x.p.options.length);
+  if(!prev.length && !q.cond) return "";
+  const cur = q.cond ? q.cond.q + ":" + q.cond.opt : "";
+  const short = t => { t = String(t || "").replace(/\s+/g, " "); return t.length > 18 ? t.slice(0, 18) + "…" : t; };
+  const opts = prev.map(({p, j}) => p.options.map((o, k) => `<option value="${esc(p.id)}:${k}" ${cur === p.id + ":" + k ? "selected" : ""}>第 ${qNo(j)} 題「${esc(short(p.text))}」選「${esc(short(o))}」時才顯示</option>`).join("")).join("");
+  const bad = q.cond && !prev.some(x => x.p.id === q.cond.q && x.p.options[q.cond.opt] !== undefined);
+  return `<label class="f">顯示條件</label><select data-k="cond" style="max-width:100%">
+    <option value="">一律顯示</option>${opts}${bad ? `<option value="${esc(cur)}">（條件題目已刪除或移到後面，請重新設定）</option>` : ""}</select>`;
+}
 function validateBank(){
   if(!String(bank.title||"").trim()) return "請輸入測驗名稱";
   for(let i=0;i<bank.questions.length;i++){
     const q = bank.questions[i];
+    if(q.cond){ const j = bank.questions.findIndex(p => p.id === q.cond.q);
+      if(j < 0 || j >= i || bank.questions[j].options[q.cond.opt] === undefined) return `第 ${i+1} 題的顯示條件失效（條件題目已刪除或移到後面），請重新設定`; }
     if(!q.text.trim()) return q.type === "section" ? `第 ${i+1} 題（說明區段）沒有標題` : `第 ${i+1} 題沒有題目`;
     if(q.type === "text" || q.type === "section") continue;
     if(q.type === "matrix"){ if(!q.options.length) return `第 ${i+1} 題（矩陣量表）沒有評分項目`; const m = q.matrix; if(!(m.lo < m.hi) || m.hi - m.lo > 10) return `第 ${i+1} 題分數範圍不正確（最低分要小於最高分，最多 11 個刻度）`; continue; }
@@ -1382,13 +1407,14 @@ function renderBank(){
   $("#preBar").classList.toggle("hidden", !pp);
   $("#preBarText").innerHTML = `前測 <b>${nPre}</b> 題（勾選「前測題」的題目）｜後測 <b>${nAll}</b> 題（全部）` +
     (nAll && nPre !== halfCount(nAll) ? `<span class="hint">　總題數一半為 ${halfCount(nAll)} 題</span>` : "");
+  bank.questions.forEach(q => { if(!q.id) q.id = "q" + Math.random().toString(36).slice(2, 10); });   // 顯示條件要用題目 ID
   const list = $("#bankList");
   if(!bank.questions.length){ list.innerHTML = `<div class="card empty">題庫是空的，按「新增題目」開始</div>`; return; }
   list.innerHTML = bank.questions.map((q,i)=>`
     <div class="card qedit" data-i="${i}">
       <div class="between" style="margin-bottom:8px">
         <div class="row" style="gap:12px">
-          <b>${q.type === "section" ? "說明區段" : `第 ${i+1} 題`}</b>
+          <b>${q.type === "section" ? "說明區段" : `第 ${qNo(i)} 題`}</b>${q.cond ? ' <span class="tag pre">條件顯示</span>' : ""}
           <label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="required" ${q.required?"checked":""} style="accent-color:var(--brand);width:16px;height:16px"> 必填</label>
           ${pp ? `<label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="pre" ${q.pre?"checked":""} style="accent-color:#2A5788;width:16px;height:16px"> 前測題</label>` : ""}
         </div>
@@ -1435,6 +1461,7 @@ function renderBank(){
         ${q.type!=="tf" && q.options.length<LETTERS.length ? `<button class="btn sm" data-act="addopt">＋ 選項</button>` : ""}
         ${survey && (q.type==="single"||q.type==="multi") ? `<label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="other" ${q.other?"checked":""} style="accent-color:var(--brand);width:16px;height:16px"> 加入「其他」選項（可自行填寫）</label>` : ""}
       </div>`}
+      ${condSelect(q, i)}
       ${survey || q.type === "section" ? `<label class="f">${q.type === "section" ? "區段說明（選填）" : "題目說明（選填，顯示在題目下方）"}</label>
       <textarea data-k="explain" rows="2">${esc(q.explain||"")}</textarea>` : `<label class="f">${q.type === "text" ? "參考答案／說明（選填）" : "解析（選填）"}</label>
       <input type="text" data-k="explain" value="${esc(q.explain||"")}">`}
@@ -1444,6 +1471,7 @@ function renderBank(){
     const i = +box.dataset.i, q = bank.questions[i];
     box.querySelector('[data-k="text"]').oninput = e => { q.text = e.target.value; markDirty(); };
     const ex = box.querySelector('[data-k="explain"]'); if(ex) ex.oninput = e => { q.explain = e.target.value; markDirty(); };
+    const cd = box.querySelector('[data-k="cond"]'); if(cd) cd.onchange = e => { const [qq, o] = e.target.value.split(":"); q.cond = qq ? { q: qq, opt: +o } : null; markDirty(); renderBank(); };
     const mr = box.querySelector('[data-k="mrows"]'); if(mr) mr.oninput = e => { q.options = e.target.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean); markDirty(); };
     box.querySelectorAll("[data-mx]").forEach(inp => inp.oninput = inp.onchange = e => {
       const k = inp.dataset.mx; q.matrix[k] = k === "skipLo" ? e.target.checked : (k === "lo" || k === "hi") ? parseInt(e.target.value) : e.target.value; markDirty(); });
@@ -1853,12 +1881,12 @@ function questionsCSV(){
   const maxOpt = Math.max(2, ...bank.questions.map(q=>q.options.length));
   const head = ["題號","題型","題目"];
   for(let i=0;i<maxOpt;i++) head.push("選項" + (LETTERS[i] || (i+1)));
-  head.push("正確答案","解析","必填","前測","其他選項");
+  head.push("正確答案","解析","必填","前測","其他選項","顯示條件");
   const rows = [head];
   bank.questions.forEach((q,i)=>{
     const r = [i+1, TYPE_LABEL[q.type], q.text];
     for(let k=0;k<maxOpt;k++) r.push(q.options[k] ?? "");
-    r.push(q.type === "matrix" ? matrixStr(q.matrix) : NOSCORE(bank.kind) || ["text","scale","section"].includes(q.type) ? "" : q.answer.map(a=>LETTERS[a]).join(""), q.explain||"", q.required ? "是" : "否", q.pre ? "是" : "", q.other ? "是" : "");
+    r.push(q.type === "matrix" ? matrixStr(q.matrix) : NOSCORE(bank.kind) || ["text","scale","section"].includes(q.type) ? "" : q.answer.map(a=>LETTERS[a]).join(""), q.explain||"", q.required ? "是" : "否", q.pre ? "是" : "", q.other ? "是" : "", (() => { if(!q.cond) return ""; const j = bank.questions.findIndex(p => p.id === q.cond.q); return j < 0 ? "" : `${j+1}=${bank.questions[j].options[q.cond.opt] ?? ""}`; })());
     rows.push(r);
   });
   return toCSV(rows);
@@ -1892,10 +1920,10 @@ function parseCSVRows(t){
 }
 function parseQCSV(t){
   const rows = parseCSVRows(t), h = rows.shift().map(x=>x.trim());
-  const iType=h.indexOf("題型"), iText=h.indexOf("題目"), iAns=h.indexOf("正確答案"), iExp=h.indexOf("解析") >= 0 ? h.indexOf("解析") : h.indexOf("題目說明"), iReq=h.indexOf("必填"), iPre=h.indexOf("前測"), iOther=h.indexOf("其他選項");
+  const iType=h.indexOf("題型"), iText=h.indexOf("題目"), iAns=h.indexOf("正確答案"), iExp=h.indexOf("解析") >= 0 ? h.indexOf("解析") : h.indexOf("題目說明"), iReq=h.indexOf("必填"), iPre=h.indexOf("前測"), iOther=h.indexOf("其他選項"), iCond=h.indexOf("顯示條件");
   const optCols = h.map((x,i)=>/^選項/.test(x)?i:-1).filter(i=>i>=0);
   const typeMap = {"單選題":"single","複選題":"multi","是非題":"tf","問答題":"text","量表題":"scale","說明區段":"section","說明":"section","矩陣量表":"matrix"};
-  return rows.map(r=>{
+  const out = rows.map(r=>{
     const type = typeMap[(r[iType]||"").trim()] || "single";
     const required = iReq >= 0 && (r[iReq]||"").trim() === "是";
     const explain = iExp>=0 ? (r[iExp]||"") : "";
@@ -1908,6 +1936,14 @@ function parseQCSV(t){
     const other = iOther >= 0 && (r[iOther]||"").trim() === "是" && (type === "single" || type === "multi");
     return { type, text: r[iText]||"", options, answer: answer.length?answer:[0], explain, required, pre, other };
   });
+  // 顯示條件「題號=選項文字」，例如「4=是」
+  out.forEach(q => { q.id = "q" + Math.random().toString(36).slice(2, 10); });
+  if(iCond >= 0) rows.forEach((r, i) => {
+    const m = String(r[iCond] || "").trim().match(/^(\d+)\s*[=＝]\s*(.+)$/); if(!m) return;
+    const src = out[+m[1] - 1], k = src ? src.options.indexOf(m[2].trim()) : -1;
+    if(src && k >= 0 && +m[1] - 1 < i) out[i].cond = { q: src.id, opt: k };
+  });
+  return out;
 }
 
 /* ================= 簽到表 ================= */
