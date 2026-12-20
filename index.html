@@ -163,6 +163,9 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
 .q-section{background:var(--brand-soft);border-radius:10px;padding:14px 16px;margin-bottom:16px}
 .q-section b{display:block;font-size:17px;color:var(--brand-dark)}
 .q-section div{white-space:pre-line;font-size:14.5px;color:var(--ink);margin-top:4px}
+.qblock+.qblock{border-top:1px dashed var(--line-strong);padding-top:22px;margin-top:8px}
+.qblock.miss .qtext{color:var(--bad)}
+.qno{font-size:13px;color:var(--muted);margin-left:8px}
 .qdesc{white-space:pre-line;color:var(--muted);font-size:14.5px;margin:-10px 0 16px}
 .scale{display:flex;gap:8px;flex-wrap:wrap}
 .scale button{flex:1;min-width:48px;padding:14px 0;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:18px;font-weight:600;cursor:pointer;color:var(--ink)}
@@ -344,11 +347,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
       <div class="card">
         <div class="between hint"><span id="qCounter"></span><span id="qAnswered"></span></div>
         <div class="progress"><i id="qBar"></i></div>
-        <div class="q-section hidden" id="qSection"></div>
-        <span class="qtype" id="qType"></span>
-        <p class="qtext" id="qText"></p>
-        <div class="qdesc hidden" id="qDesc"></div>
-        <div id="qOpts"></div>
+        <div id="qPage"></div>
         <div class="between" style="margin-top:16px">
           <button class="btn" id="btnPrev">上一題</button>
           <div class="row">
@@ -913,7 +912,8 @@ $("#loginForm").addEventListener("submit", async e => {
   catch(err){ $("#loginErr").textContent = err.message; $("#btnStart").disabled = false; refreshPick(); return; }
   if(!quiz.questions.length){ $("#loginErr").textContent = "這份測驗沒有題目"; refreshPick(); return; }
   const now = new Date();
-  S = { quizId, stage: quiz.stage || "", kind: quiz.kind || "exam", title: qLabel(quiz), byId, askUnit, idno, name, unit, loginDate: now, loginAt: fmt(now), qs: quiz.questions, ans: quiz.questions.map(q => q.type === "matrix" ? { v: q.options.map(() => null), c: [] } : q.type === "text" || q.type === "scale" ? "" : []), cur: 0, showMiss: false, other: quiz.questions.map(() => "") };
+  S = { quizId, stage: quiz.stage || "", kind: quiz.kind || "exam", title: qLabel(quiz), byId, askUnit, idno, name, unit, loginDate: now, loginAt: fmt(now), qs: quiz.questions, ans: quiz.questions.map(q => q.type === "matrix" ? { v: q.options.map(() => null), c: [] } : q.type === "text" || q.type === "scale" ? "" : []), cur: 0, page: 0, showMiss: false, other: quiz.questions.map(() => "") };
+  S.pages = buildPages();
   setHeaderTitle(S.title);
   $("#mName").textContent = name; setMetaWho(); $("#mLogin").textContent = S.loginAt;
   $("#vLogin").classList.add("hidden"); $("#adminEntry").classList.add("hidden"); $("#vQuiz").classList.remove("hidden");
@@ -934,82 +934,114 @@ function isVisible(i){
 }
 const visList = () => S.qs.map((_,i)=>i).filter(isVisible);
 const missingRequired = () => visList().filter(i => S.qs[i].required && !isAnswered(i));
+/* 分頁：說明區段勾選「同一頁」時，區段底下的題目放在同一頁；其他題目一題一頁 */
+function buildPages(){
+  const pages = []; let grp = null;
+  S.qs.forEach((q, i) => {
+    if(q.section){ grp = q.section.group ? [] : null; if(grp){ pages.push(grp); grp.push(i); return; } }
+    if(grp && !q.newPage){ grp.push(i); return; }
+    grp = null;   // 「從這題開始換頁」：結束同一頁的群組
+    pages.push([i]);
+  });
+  return pages;
+}
+const visPages = () => S.pages.map((p, k) => k).filter(k => S.pages[k].some(isVisible));
+const pageOf = i => S.pages.findIndex(p => p.includes(i));
 function renderProgress(){
   const vis = visList(), n = vis.length, answered = vis.filter(i=>isAnswered(i)).length;
   $("#qAnswered").textContent = `已作答 ${answered} 題`;
   $("#qBar").style.width = (answered/n*100) + "%";
-  $("#qDots").innerHTML = vis.map((i,k)=>{
-    const q = S.qs[i];
-    const cls = [isAnswered(i) ? "done" : "", i===S.cur ? "cur" : "", S.showMiss && q.required && !isAnswered(i) ? "miss" : ""].join(" ");
-    return `<button class="${cls}" data-i="${i}" title="${q.required ? "必填" : ""}">${k+1}</button>`;
+  $("#qDots").innerHTML = visPages().map((k, pos)=>{
+    const idx = S.pages[k].filter(isVisible), q0 = S.qs[idx[0]];
+    const done = idx.every(i => isAnswered(i) || !S.qs[i].required) && idx.some(isAnswered);
+    const miss = S.showMiss && idx.some(i => S.qs[i].required && !isAnswered(i));
+    const cls = [done ? "done" : "", k===S.page ? "cur" : "", miss ? "miss" : ""].join(" ");
+    return `<button class="${cls}" data-p="${k}" title="${idx.length > 1 ? `${idx.length} 題` : (q0.required ? "必填" : "")}">${pos+1}</button>`;
   }).join("");
-  $$("#qDots button").forEach(b => b.onclick = () => { S.cur = +b.dataset.i; renderQ(); });
+  $$("#qDots button").forEach(b => b.onclick = () => { S.page = +b.dataset.p; renderQ(); });
 }
-function renderQ(){
-  const q = S.qs[S.cur], n = S.qs.length;
-  const vis = visList(), pos = vis.indexOf(S.cur);
-  $("#qCounter").textContent = `第 ${pos+1} / ${vis.length} 題`;
-  $("#qType").textContent = TYPE_LABEL[q.type];
-  $("#qText").innerHTML = esc(q.text) + (q.required ? `<span class="req">＊必填</span>` : "");
-  $("#qSection").innerHTML = q.section ? `<b>${esc(q.section.title)}</b>${q.section.desc ? `<div>${esc(q.section.desc)}</div>` : ""}` : "";
-  $("#qSection").classList.toggle("hidden", !q.section);
-  $("#qDesc").textContent = q.desc || ""; $("#qDesc").classList.toggle("hidden", !q.desc);
+/* 一題的作答區塊；i 是題目索引 */
+function renderBlock(i, showNo){
+  const q = S.qs[i], el = document.createElement("div");
+  el.className = "qblock" + (S.showMiss && q.required && !isAnswered(i) ? " miss" : "");
+  el.dataset.i = i;
+  const no = visList().indexOf(i) + 1;
+  el.innerHTML = `<span class="qtype">${TYPE_LABEL[q.type]}</span>${showNo ? `<span class="qno">第 ${no} 題</span>` : ""}
+    <p class="qtext">${esc(q.text)}${q.required ? `<span class="req">＊必填</span>` : ""}</p>
+    ${q.desc ? `<div class="qdesc">${esc(q.desc)}</div>` : ""}<div class="qopts"></div>`;
+  const box = el.querySelector(".qopts"), $b = sel => [...box.querySelectorAll(sel)];
   if(q.type === "matrix"){
-    const m = q.matrix, a = S.ans[S.cur], vals = Array.from({length: m.hi - m.lo + 1}, (_, k) => m.lo + k);
-    $("#qOpts").innerHTML = `<div class="mx-legend">${esc([m.loLabel ? m.lo + "＝" + m.loLabel : "", m.hiLabel ? m.hi + "＝" + m.hiLabel : ""].filter(Boolean).join("　～　"))}</div>` +
+    const m = q.matrix, a = S.ans[i], vals = Array.from({length: m.hi - m.lo + 1}, (_, k) => m.lo + k);
+    box.innerHTML = `<div class="mx-legend">${esc([m.loLabel ? m.lo + "＝" + m.loLabel : "", m.hiLabel ? m.hi + "＝" + m.hiLabel : ""].filter(Boolean).join("　～　"))}</div>` +
       q.options.map((o, r) => `<div class="mx-row ${a.v[r] !== null ? "done" : S.showMiss && q.required ? "miss" : ""}">
         <div class="mx-label">${esc(o)}</div>
         <div class="mx-btns">${vals.map(v => `<button type="button" data-r="${r}" data-v="${v}" class="${a.v[r] === v ? "sel" : ""}">${v}</button>`).join("")}</div>
         ${m.check ? `<label class="mx-chk"><input type="checkbox" data-mc="${r}" ${a.c.includes(r) ? "checked" : ""} style="accent-color:var(--brand)"> ${esc(m.check)}</label>` : ""}
       </div>`).join("");
-    $$("#qOpts .mx-btns button").forEach(b => b.onclick = () => {
+    $b(".mx-btns button").forEach(b => b.onclick = () => {
       const r = +b.dataset.r; a.v[r] = +b.dataset.v;
       b.parentElement.querySelectorAll("button").forEach(x => x.classList.toggle("sel", x === b));
       b.closest(".mx-row").classList.add("done"); b.closest(".mx-row").classList.remove("miss"); renderProgress();
     });
-    $$("#qOpts [data-mc]").forEach(c => c.onchange = () => { a.c = $$("#qOpts [data-mc]").filter(x => x.checked).map(x => +x.dataset.mc); renderProgress(); });
+    $b("[data-mc]").forEach(c => c.onchange = () => { a.c = $b("[data-mc]").filter(x => x.checked).map(x => +x.dataset.mc); renderProgress(); });
   } else if(q.type === "scale"){
-    const lo = +q.options[0], hi = +q.options[1], cur = S.ans[S.cur];
-    $("#qOpts").innerHTML = `<div class="scale">${Array.from({length: hi - lo + 1}, (_, k) => lo + k).map(v => `<button type="button" data-v="${v}" class="${String(cur) === String(v) ? "sel" : ""}">${v}</button>`).join("")}</div>
+    const lo = +q.options[0], hi = +q.options[1], cur = S.ans[i];
+    box.innerHTML = `<div class="scale">${Array.from({length: hi - lo + 1}, (_, k) => lo + k).map(v => `<button type="button" data-v="${v}" class="${String(cur) === String(v) ? "sel" : ""}">${v}</button>`).join("")}</div>
       <div class="scale-lbl"><span>${esc(q.options[2] ? lo + " " + q.options[2] : "")}</span><span>${esc(q.options[3] ? hi + " " + q.options[3] : "")}</span></div>`;
-    $$("#qOpts .scale button").forEach(b => b.onclick = () => { S.ans[S.cur] = +b.dataset.v; renderQ(); });
+    $b(".scale button").forEach(b => b.onclick = () => { S.ans[i] = +b.dataset.v; $b(".scale button").forEach(x => x.classList.toggle("sel", x === b)); el.classList.remove("miss"); renderProgress(); });
   } else if(q.type === "text"){
-    $("#qOpts").innerHTML = `<textarea class="ans" id="qTextAns" maxlength="2000" placeholder="請在這裡輸入你的回答">${esc(S.ans[S.cur])}</textarea>`;
-    $("#qTextAns").oninput = e => { S.ans[S.cur] = e.target.value; renderProgress(); };
+    box.innerHTML = `<textarea class="ans" maxlength="2000" placeholder="請在這裡輸入你的回答">${esc(S.ans[i])}</textarea>`;
+    box.querySelector("textarea").oninput = e => { S.ans[i] = e.target.value; renderProgress(); };
   } else {
-    const chosen = S.ans[S.cur], multi = q.type === "multi", oi = q.options.length;
-    $("#qOpts").innerHTML = q.options.map((o,i)=>`
-      <label class="opt ${chosen.includes(i)?"sel":""}">
-        <input type="${multi?"checkbox":"radio"}" name="opt" value="${i}" ${chosen.includes(i)?"checked":""}>
-        <span><b>${LETTERS[i]}.</b> ${esc(o)}</span>
+    const chosen = S.ans[i], multi = q.type === "multi", oi = q.options.length;
+    box.innerHTML = q.options.map((o,k)=>`
+      <label class="opt ${chosen.includes(k)?"sel":""}">
+        <input type="${multi?"checkbox":"radio"}" name="opt${i}" value="${k}" ${chosen.includes(k)?"checked":""}>
+        <span><b>${LETTERS[k]}.</b> ${esc(o)}</span>
       </label>`).join("") + (q.other ? `
       <label class="opt ${chosen.includes(oi)?"sel":""}" style="align-items:center">
-        <input type="${multi?"checkbox":"radio"}" name="opt" value="${oi}" ${chosen.includes(oi)?"checked":""}>
+        <input type="${multi?"checkbox":"radio"}" name="opt${i}" value="${oi}" ${chosen.includes(oi)?"checked":""}>
         <span style="white-space:nowrap">其他：</span>
-        <input type="text" id="qOtherText" maxlength="500" placeholder="請填寫" value="${esc(S.other[S.cur] || "")}" style="flex:1;padding:6px 10px">
+        <input type="text" class="other-text" maxlength="500" placeholder="請填寫" value="${esc(S.other[i] || "")}" style="flex:1;padding:6px 10px">
       </label>` : "");
-    $$('#qOpts input[name="opt"]').forEach(inp => inp.onchange = () => {
-      S.ans[S.cur] = $$('#qOpts input[name="opt"]').filter(x=>x.checked).map(x=>+x.value);
-      renderQ();
-      if(q.other && S.ans[S.cur].includes(oi) && !S.other[S.cur]) $("#qOtherText").focus();
+    const boxes = () => $b(`input[name="opt${i}"]`);
+    const sync = () => { boxes().forEach(x => { x.checked = S.ans[i].includes(+x.value); x.closest("label").classList.toggle("sel", x.checked); }); el.classList.remove("miss"); };
+    const affects = S.qs.some(x => x.cond && x.cond.q === q.id);   // 這題會影響後面題目要不要顯示
+    boxes().forEach(inp => inp.onchange = () => {
+      S.ans[i] = boxes().filter(x=>x.checked).map(x=>+x.value);
+      if(affects){ renderQ(); return; }
+      sync(); renderProgress();
+      if(q.other && S.ans[i].includes(oi) && !S.other[i]) box.querySelector(".other-text").focus();
     });
     if(q.other){
-      const ot = $("#qOtherText");
+      const ot = box.querySelector(".other-text");
       ot.onclick = e => e.preventDefault();   // 點文字框不要切換勾選
       ot.oninput = () => {
-        S.other[S.cur] = ot.value;
-        const box = ot.closest("label").querySelector('input[name="opt"]');
-        if(ot.value.trim() && !box.checked){   // 開始打字就自動勾選「其他」
-          if(!multi) S.ans[S.cur] = [];
-          S.ans[S.cur] = S.ans[S.cur].concat(oi).sort((a,b)=>a-b);
-          $$('#qOpts input[name="opt"]').forEach(x => { x.checked = S.ans[S.cur].includes(+x.value); x.closest("label").classList.toggle("sel", x.checked); });
-          renderProgress();
+        S.other[i] = ot.value;
+        if(ot.value.trim() && !S.ans[i].includes(oi)){   // 開始打字就自動勾選「其他」
+          S.ans[i] = (multi ? S.ans[i] : []).concat(oi).sort((a,b)=>a-b);
+          sync(); renderProgress();
         }
       };
     }
   }
+  return el;
+}
+function renderQ(){
+  const vp = visPages();
+  if(!vp.includes(S.page)) S.page = vp.find(k => k > S.page) ?? vp[vp.length - 1];
+  const pos = vp.indexOf(S.page), idx = S.pages[S.page].filter(isVisible), multiPage = S.pages.some(p => p.length > 1);
+  S.cur = idx[0];
+  $("#qCounter").textContent = multiPage ? `第 ${pos+1} / ${vp.length} 頁` : `第 ${pos+1} / ${vp.length} 題`;
+  const page = $("#qPage"); page.innerHTML = "";
+  const sec = S.qs[S.pages[S.page][0]].section;
+  if(sec){ const d = document.createElement("div"); d.className = "q-section"; d.innerHTML = `<b>${esc(sec.title)}</b>${sec.desc ? `<div>${esc(sec.desc)}</div>` : ""}`; page.appendChild(d); }
+  idx.forEach(i => page.appendChild(renderBlock(i, idx.length > 1)));
+  // 不是最後一頁只顯示「下一頁」，最後一頁才顯示交卷
+  const last = pos >= vp.length - 1;
   $("#btnPrev").disabled = pos <= 0;
-  $("#btnNext").disabled = pos >= vis.length-1;
+  $("#btnNext").classList.toggle("hidden", last); $("#btnSubmit").classList.toggle("hidden", !last);
+  $("#btnPrev").textContent = multiPage ? "上一頁" : "上一題"; $("#btnNext").textContent = multiPage ? "下一頁" : "下一題";
   renderProgress();
 }
 function setMetaWho(){
@@ -1018,8 +1050,8 @@ function setMetaWho(){
   $("#mUnit").textContent = [S.askUnit ? S.unit : "", S.byId ? maskId(S.idno) : ""].filter(Boolean).join("／");
 }
 const whoText = () => [S.askUnit ? S.unit : "", S.byId ? maskId(S.idno) : ""].filter(Boolean).join("／");
-$("#btnPrev").onclick = () => { const v = visList(), p = v.indexOf(S.cur); if(p>0){ S.cur = v[p-1]; renderQ(); } };
-$("#btnNext").onclick = () => { const v = visList(), p = v.indexOf(S.cur); if(p<v.length-1){ S.cur = v[p+1]; renderQ(); } };
+$("#btnPrev").onclick = () => { const v = visPages(), p = v.indexOf(S.page); if(p>0){ S.page = v[p-1]; renderQ(); window.scrollTo({top:0, behavior:"smooth"}); } };
+$("#btnNext").onclick = () => { const v = visPages(), p = v.indexOf(S.page); if(p<v.length-1){ S.page = v[p+1]; renderQ(); window.scrollTo({top:0, behavior:"smooth"}); } };
 $("#lnkEditName").onclick = e => {
   e.preventDefault();
   openModal("修改姓名", "", `<input type="text" id="edName" maxlength="50" value="${esc(S.name)}" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font:inherit"><div class="err" id="edErr"></div>`,
@@ -1033,12 +1065,12 @@ $("#lnkEditName").onclick = e => {
 $("#btnSubmit").onclick = () => {
   const miss = missingRequired();
   if(miss.length){
-    S.showMiss = true; S.cur = miss[0]; renderQ();
-    toast(`第 ${miss.map(i=>i+1).join("、")} 題為必填，請作答後再交卷`);
+    S.showMiss = true; S.page = pageOf(miss[0]); renderQ();
+    const vl = visList(); toast(`第 ${miss.map(i=>vl.indexOf(i)+1).join("、")} 題為必填，請作答後再交卷`);
     return;
   }
   const noOther = S.qs.findIndex((q,i) => isVisible(i) && q.other && Array.isArray(S.ans[i]) && S.ans[i].includes(q.options.length) && !String(S.other[i] || "").trim());
-  if(noOther >= 0){ S.cur = noOther; renderQ(); toast(`第 ${noOther+1} 題選了「其他」，請填寫內容`); return; }
+  if(noOther >= 0){ S.page = pageOf(noOther); renderQ(); toast(`第 ${visList().indexOf(noOther)+1} 題選了「其他」，請填寫內容`); return; }
   const left = visList().filter(i=>!isAnswered(i)).length;
   const locked = meta.unitsLocked && (meta.units||[]).length;
   const box = "width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font:inherit";
@@ -1454,6 +1486,11 @@ async function openQuiz(id, preloaded){
   }catch(e){ toast(e.message); showBankHome(); }
 }
 /* 編輯器：顯示條件下拉選單（只能選前面的單選、複選、是非題） */
+/* 這題是否在「同一頁」區段的範圍內（往前找最近的說明區段） */
+function inGroup(i){
+  for(let j = i - 1; j >= 0; j--){ const p = bank.questions[j]; if(p.type === "section") return !!p.group; if(p.newPage) return true; }
+  return false;
+}
 const qNo = i => bank.questions.slice(0, i + 1).filter(x => x.type !== "section").length;   // 題號（不算說明區段，跟作答者看到的一樣）
 function condSelect(q, i){
   if(q.type === "section") return "";
@@ -1539,7 +1576,7 @@ function renderBank(){
     <div class="card qedit" data-i="${i}">
       <div class="between" style="margin-bottom:8px">
         <div class="row" style="gap:12px">
-          <b>${q.type === "section" ? "說明區段" : `第 ${qNo(i)} 題`}</b>${q.cond ? ' <span class="tag pre">條件顯示</span>' : ""}
+          <b>${q.type === "section" ? "說明區段" : `第 ${qNo(i)} 題`}</b>${q.type === "section" && q.group ? ' <span class="tag ok">同一頁</span>' : ""}${q.newPage && inGroup(i) ? ' <span class="tag warn">換頁</span>' : ""}${q.cond ? ' <span class="tag pre">條件顯示</span>' : ""}
           <label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="required" ${q.required?"checked":""} style="accent-color:var(--brand);width:16px;height:16px"> 必填</label>
           ${pp ? `<label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="pre" ${q.pre?"checked":""} style="accent-color:#2A5788;width:16px;height:16px"> 前測題</label>` : ""}
         </div>
@@ -1553,7 +1590,8 @@ function renderBank(){
         </div>
       </div>
       <textarea data-k="text" placeholder="${q.type === "section" ? "區段標題，例如：滿意度調查" : "題目"}">${esc(q.text)}</textarea>
-      ${q.type === "section" ? `<div class="hint" style="margin:10px 0 0">說明區段：不用作答，會顯示在下一題的上方，用來分段或放說明文字。</div>`
+      ${q.type === "section" ? `<div class="hint" style="margin:10px 0 0">說明區段：不用作答，會顯示在下一題的上方，用來分段或放說明文字。</div>
+        <label class="row" style="gap:6px;font-size:14px;cursor:pointer;margin-top:8px"><input type="checkbox" data-k="group" ${q.group?"checked":""} style="accent-color:var(--brand);width:16px;height:16px"> 這個區段底下的題目放在同一頁（到下一個說明區段為止）</label>`
       : q.type === "scale" ? `<div class="grid2" style="margin-top:10px">
           <div><div class="hint">最低分</div><input type="text" inputmode="numeric" data-opt="0" value="${esc(q.options[0])}"></div>
           <div><div class="hint">最高分</div><input type="text" inputmode="numeric" data-opt="1" value="${esc(q.options[1])}"></div>
@@ -1587,6 +1625,7 @@ function renderBank(){
         ${survey && (q.type==="single"||q.type==="multi") ? `<label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" data-k="other" ${q.other?"checked":""} style="accent-color:var(--brand);width:16px;height:16px"> 加入「其他」選項（可自行填寫）</label>` : ""}
       </div>`}
       ${condSelect(q, i)}
+      ${q.type !== "section" && inGroup(i) ? `<label class="row" style="gap:6px;font-size:14px;cursor:pointer;margin-top:10px"><input type="checkbox" data-k="newPage" ${q.newPage?"checked":""} style="accent-color:var(--brand);width:16px;height:16px"> 從這題開始換新的一頁（結束上面「同一頁」的範圍）</label>` : ""}
       ${survey || q.type === "section" ? `<label class="f">${q.type === "section" ? "區段說明（選填）" : "題目說明（選填，顯示在題目下方）"}</label>
       <textarea data-k="explain" rows="2">${esc(q.explain||"")}</textarea>` : `<label class="f">${q.type === "text" ? "參考答案／說明（選填）" : "解析（選填）"}</label>
       <input type="text" data-k="explain" value="${esc(q.explain||"")}">`}
@@ -1596,6 +1635,8 @@ function renderBank(){
     const i = +box.dataset.i, q = bank.questions[i];
     box.querySelector('[data-k="text"]').oninput = e => { q.text = e.target.value; markDirty(); };
     const ex = box.querySelector('[data-k="explain"]'); if(ex) ex.oninput = e => { q.explain = e.target.value; markDirty(); };
+    const np = box.querySelector('[data-k="newPage"]'); if(np) np.onchange = e => { q.newPage = e.target.checked; markDirty(); renderBank(); };
+    const gp = box.querySelector('[data-k="group"]'); if(gp) gp.onchange = e => { q.group = e.target.checked; markDirty(); renderBank(); };
     const cd = box.querySelector('[data-k="cond"]'); if(cd) cd.onchange = e => { const [qq, o] = e.target.value.split(":"); q.cond = qq ? { q: qq, opt: +o } : null; markDirty(); renderBank(); };
     const mr = box.querySelector('[data-k="mrows"]'); if(mr) mr.oninput = e => { q.options = e.target.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean); markDirty(); };
     box.querySelectorAll("[data-mx]").forEach(inp => inp.oninput = inp.onchange = e => {
@@ -2015,12 +2056,12 @@ function questionsCSV(){
   const maxOpt = Math.max(2, ...bank.questions.map(q=>q.options.length));
   const head = ["題號","題型","題目"];
   for(let i=0;i<maxOpt;i++) head.push("選項" + (LETTERS[i] || (i+1)));
-  head.push("正確答案","解析","必填","前測","其他選項","顯示條件");
+  head.push("正確答案","解析","必填","前測","其他選項","顯示條件","換頁");
   const rows = [head];
   bank.questions.forEach((q,i)=>{
     const r = [i+1, TYPE_LABEL[q.type], q.text];
     for(let k=0;k<maxOpt;k++) r.push(q.options[k] ?? "");
-    r.push(q.type === "matrix" ? matrixStr(q.matrix) : NOSCORE(bank.kind) || ["text","scale","section"].includes(q.type) ? "" : q.answer.map(a=>LETTERS[a]).join(""), q.explain||"", q.required ? "是" : "否", q.pre ? "是" : "", q.other ? "是" : "", (() => { if(!q.cond) return ""; const j = bank.questions.findIndex(p => p.id === q.cond.q); return j < 0 ? "" : `${j+1}=${bank.questions[j].options[q.cond.opt] ?? ""}`; })());
+    r.push(q.type === "matrix" ? matrixStr(q.matrix) : q.type === "section" ? (q.group ? "同一頁" : "") : NOSCORE(bank.kind) || ["text","scale","section"].includes(q.type) ? "" : q.answer.map(a=>LETTERS[a]).join(""), q.explain||"", q.required ? "是" : "否", q.pre ? "是" : "", q.other ? "是" : "", (() => { if(!q.cond) return ""; const j = bank.questions.findIndex(p => p.id === q.cond.q); return j < 0 ? "" : `${j+1}=${bank.questions[j].options[q.cond.opt] ?? ""}`; })(), q.newPage ? "是" : "");
     rows.push(r);
   });
   return toCSV(rows);
@@ -2054,7 +2095,7 @@ function parseCSVRows(t){
 }
 function parseQCSV(t){
   const rows = parseCSVRows(t), h = rows.shift().map(x=>x.trim());
-  const iType=h.indexOf("題型"), iText=h.indexOf("題目"), iAns=h.indexOf("正確答案"), iExp=h.indexOf("解析") >= 0 ? h.indexOf("解析") : h.indexOf("題目說明"), iReq=h.indexOf("必填"), iPre=h.indexOf("前測"), iOther=h.indexOf("其他選項"), iCond=h.indexOf("顯示條件");
+  const iType=h.indexOf("題型"), iText=h.indexOf("題目"), iAns=h.indexOf("正確答案"), iExp=h.indexOf("解析") >= 0 ? h.indexOf("解析") : h.indexOf("題目說明"), iReq=h.indexOf("必填"), iPre=h.indexOf("前測"), iOther=h.indexOf("其他選項"), iCond=h.indexOf("顯示條件"), iNew=h.indexOf("換頁");
   const optCols = h.map((x,i)=>/^選項/.test(x)?i:-1).filter(i=>i>=0);
   const typeMap = {"單選題":"single","複選題":"multi","是非題":"tf","問答題":"text","量表題":"scale","說明區段":"section","說明":"section","矩陣量表":"matrix"};
   const out = rows.map(r=>{
@@ -2062,7 +2103,8 @@ function parseQCSV(t){
     const required = iReq >= 0 && (r[iReq]||"").trim() === "是";
     const explain = iExp>=0 ? (r[iExp]||"") : "";
     const pre = iPre >= 0 && (r[iPre]||"").trim() === "是";
-    if(type === "text" || type === "section") return { type, text: r[iText]||"", options: [], answer: [], explain, required: type === "text" && required, pre };
+    if(type === "text" || type === "section") return { type, text: r[iText]||"", options: [], answer: [], explain, required: type === "text" && required, pre,
+      group: type === "section" && (r[iAns]||"").trim() === "同一頁" };
     if(type === "matrix") return { type, text: r[iText]||"", options: optCols.map(i => (r[i]||"").trim()).filter(Boolean), answer: [], explain, required, pre: false, matrix: parseMatrix(r[iAns]) };
     if(type === "scale"){ const o = optCols.slice(0, 4).map(i => (r[i]||"").trim()); return { type, text: r[iText]||"", options: [o[0]||"1", o[1]||"5", o[2]||"", o[3]||""], answer: [], explain, required, pre }; }
     const options = optCols.map(i=>(r[i]||"").trim()).filter(Boolean);
@@ -2071,7 +2113,7 @@ function parseQCSV(t){
     return { type, text: r[iText]||"", options, answer: answer.length?answer:[0], explain, required, pre, other };
   });
   // 顯示條件「題號=選項文字」，例如「4=是」
-  out.forEach(q => { q.id = "q" + Math.random().toString(36).slice(2, 10); });
+  out.forEach((q, i) => { q.id = "q" + Math.random().toString(36).slice(2, 10); if(iNew >= 0 && (rows[i][iNew]||"").trim() === "是" && q.type !== "section") q.newPage = true; });
   if(iCond >= 0) rows.forEach((r, i) => {
     const m = String(r[iCond] || "").trim().match(/^(\d+)\s*[=＝]\s*(.+)$/); if(!m) return;
     const src = out[+m[1] - 1], k = src ? src.options.indexOf(m[2].trim()) : -1;
