@@ -1089,11 +1089,12 @@ $("#btnSubmit").onclick = () => {
   }
   const noOther = S.qs.findIndex((q,i) => isVisible(i) && q.other && Array.isArray(S.ans[i]) && S.ans[i].includes(q.options.length) && !String(S.other[i] || "").trim());
   if(noOther >= 0){ S.page = pageOf(noOther); renderQ(); toast(`第 ${visList().indexOf(noOther)+1} 題選了「其他」，請填寫內容`); return; }
-  const left = visList().filter(i=>!isAnswered(i)).length;
+  // 必填都已完成；剩下沒填的只會是「選填」題（因題目關聯而略過的題目不算）
+  const vl = visList(), optLeft = vl.filter(i => !isAnswered(i)).map(i => vl.indexOf(i) + 1);
   const locked = meta.unitsLocked && (meta.units||[]).length;
   const box = "width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font:inherit";
   const what = ["姓名", S.askUnit ? "單位" : "", S.byId ? "身分證字號" : ""].filter(Boolean).join("、");
-  openModal("確認交卷", (left ? `還有 ${left} 題未作答。` : "") + `請確認${what}，交卷後無法修改。`,
+  openModal("確認交卷", (optLeft.length ? `第 ${optLeft.join("、")} 題是選填題，沒有填寫也可以交卷。` : "") + `請確認${what}，交卷後無法修改。`,
     `<label class="f" style="margin-top:0">姓名${S.byId ? "（本名）" : ""}</label><input type="text" id="cfName" maxlength="50" value="${esc(S.name)}" style="${box}">` +
     (S.askUnit ? `<label class="f">單位</label>` + (locked
       ? `<select id="cfUnit">${meta.units.map(u=>`<option value="${esc(u)}" ${u===S.unit?"selected":""}>${esc(u)}</option>`).join("")}</select>`
