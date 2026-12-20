@@ -2398,14 +2398,17 @@ function renderCkRec(){
   $("#ckRecExtra").textContent = extra.length ? `另有 ${extra.length} 人有作答但沒有簽到紀錄：${extra.join("、")}` : "";
   // 統計卡片（點了可篩選）
   const hasR = ckRosterList.length > 0, inL = came.filter(p => p.inList).length, outL = came.filter(p => hasR && p.inList === false);
-  const F = { "": () => true, "簽到": p => p.status !== "未出席" && !p.test, "完成": p => p.status === "完成" && !p.test, "未簽退": p => p.status === "未簽退" && !p.test,
+  const F = { "": () => true, "簽到": p => p.status !== "未出席" && !p.test, "完成": p => p.status === "完成" && !p.test, "未簽退": p => p.status === "未簽退" && !p.test, "未簽到": p => p.status === "未簽到" && !p.test,
     "名單內": p => hasR && p.inList && p.status !== "未出席" && !p.test, "未出席": p => p.status === "未出席", "名單外": p => hasR && p.inList === false && !p.test };
   if(!(ckFilter in F)) ckFilter = "";
   const cards = [["簽到", came.length, "簽到人數", "", ""]];
-  if(ck && ck.outStart) cards.push(["完成", done, "完成簽退", "", "ok"], ["未簽退", came.length - done, "未簽退", "", came.length - done ? "warn" : ""]);
+  // 未完成分兩種：有簽到沒簽退、有簽退沒簽到（數字跟下方篩選結果一致）
+  const nNoOut = came.filter(F["未簽退"]).length, nNoIn = came.filter(F["未簽到"]).length;
+  if(ck && ck.outStart) cards.push(["完成", done, "完成簽退", "", "ok"], ["未簽退", nNoOut, "有簽到、未簽退", "", nNoOut ? "warn" : ""]);
+  if(nNoIn) cards.push(["未簽到", nNoIn, "有簽退、未簽到", "漏簽到", "warn"]);
   if(hasR) cards.push(["", ckRosterList.length, "應簽到名單", ckRosterFrom === "quiz" ? "沿用關聯測驗" : "", ""],
     ["名單內", inL, "名單內已簽到", `出席率 ${Math.round(inL / ckRosterList.length * 100)}%`, "ok"],
-    ["未出席", absent, "名單內未出席", "", absent ? "bad" : ""],
+    ["未出席", absent, "名單內未出席", list.filter(p => p.status === "未出席").slice(0, 3).map(p => p.name).join("、") + (absent > 3 ? "…" : ""), absent ? "bad" : ""],
     ["名單外", outL.length, "名單外簽到", outL.length ? outL.slice(0, 3).map(p => p.name).join("、") + (outL.length > 3 ? "…" : "") : "", outL.length ? "warn" : ""]);
   $("#ckRecCards").innerHTML = cards.map(([k, n, l, sm, c]) => `<button class="stat-card ${c} ${ckFilter === k ? "on" : ""}" data-ckf="${k}"><b>${n}</b><span>${l}</span>${sm ? `<small>${esc(sm)}</small>` : ""}</button>`).join("");
   $$("[data-ckf]").forEach(b => b.onclick = () => { ckFilter = b.dataset.ckf; renderCkRec(); });
