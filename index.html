@@ -570,6 +570,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
           <div class="row">
             <button class="btn sm" id="btnRosterUpload">上傳 Excel／CSV</button>
             <button class="btn sm" id="btnRosterPaste">貼上名單</button>
+            <button class="btn sm" id="btnRosterAdd">＋ 新增人員</button>
             <button class="btn sm" id="btnRosterView">查看名單</button>
             <button class="btn sm danger" id="btnRosterClear">清空</button>
             <input type="file" id="fileRoster" accept=".xlsx,.xls,.csv,.txt" class="hidden">
@@ -669,6 +670,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
             <div class="row">
               <button class="btn sm" id="ckBtnRosterUpload">上傳 Excel／CSV</button>
               <button class="btn sm" id="ckBtnRosterPaste">貼上名單</button>
+              <button class="btn sm" id="ckBtnRosterAdd">＋ 新增人員</button>
               <button class="btn sm" id="ckBtnRosterView">查看名單</button>
               <button class="btn sm danger" id="ckBtnRosterClear">清空</button>
             </div>
@@ -1682,40 +1684,44 @@ function parseRosterRows(rows){
   if(iName < 0) iName = iId === 0 ? 1 : 0;
   return rows.map(r => ({ name: (r[iName] || "").replace(/\s+/g, ""), idno: iId >= 0 ? (r[iId] || "").replace(/\s+/g, "").toUpperCase() : "" })).filter(x => x.name);
 }
+async function saveRosterList(list, msg){
+  const before = roster.length;
+  roster = (await api("saveRoster", {quizId: rosterQuiz, roster: list})).roster; renderRosterSub();
+  toast(msg ? msg(roster.length - before) : `名單已儲存，共 ${roster.length} 人`);
+}
 function confirmRoster(list){
   if(!list.length){ toast("沒有讀到任何姓名"); return; }
   const preview = list.slice(0, 5).map(x => x.name + (x.idno ? `（${maskId(x.idno)}）` : "")).join("、") + (list.length > 5 ? "…" : "");
   const noId = list.filter(x => !x.idno).length, bad = list.filter(x => x.idno && !normIdNo(x.idno));
   const warn = (noId ? `其中 ${noId} 人沒有身分證字號。` : "") + (bad.length ? `有 ${bad.length} 人身分證字號格式不正確：${bad.slice(0,5).map(x => x.name).join("、")}${bad.length > 5 ? "…" : ""}，請確認。` : "");
-  confirmBox("更新應作答名單", `讀到 ${list.length} 人：${preview}。${warn}將取代原本的名單。`, "儲存名單", async ()=>{
-    try{ roster = (await api("saveRoster", {quizId: rosterQuiz, roster: list})).roster; renderRosterSub(); toast(`名單已儲存，共 ${roster.length} 人`); }
-    catch(e){ toast("儲存失敗：" + e.message); }
-  });
+  const doSave = async (append) => {
+    try{ await saveRosterList(append ? roster.concat(list) : list, append ? n => `已新增 ${n} 人（重複的人不會重複加入），名單共 ${roster.length} 人` : null); }
+    catch(e){ toast("儲存失敗：" + e.message); return true; }
+  };
+  if(!roster.length){ confirmBox("儲存名單", `讀到 ${list.length} 人：${preview}。${warn}`, "儲存名單", () => doSave(false)); return; }
+  openModal("更新名單", `讀到 ${list.length} 人：${preview}。${warn}目前名單有 ${roster.length} 人，要加到現有名單，還是取代整份名單？`, "",
+    [{text:"取消"}, {text:"取代整份名單", cls:"danger", fn: () => doSave(false)}, {text:"加到現有名單", cls:"primary", fn: () => doSave(true)}]);
 }
-function loadXLSX(){
-  if(window.XLSX) return Promise.resolve(window.XLSX);
-  return new Promise((ok, no) => {
-    const sc = document.createElement("script");
-    sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
-    sc.onload = () => ok(window.XLSX); sc.onerror = () => no(new Error("無法讀取 Excel，請改用 CSV 或「貼上名單」"));
-    setTimeout(() => no(new Error("Excel 元件載入逾時")), 15000);
-    document.head.appendChild(sc);
-  });
-}
-$("#btnRosterUpload").onclick = () => $("#fileRoster").click();
-$("#fileRoster").onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ""; if(!f) return;
-  try{
-    let rows;
-    if(/\.xlsx?$/i.test(f.name)){
-      const X = await loadXLSX();
-      const wb = X.read(await f.arrayBuffer(), {type:"array"});
-      rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, raw:false, defval:""});
-    } else {
-      rows = parseCSVRows((await f.text()).replace(/^\ufeff/, "")).map(r => r.length === 1 ? r[0].split(/\t/) : r);
-    }
-    confirmRoster(parseRosterRows(rows));
-  }catch(err){ toast(err.message || "檔案格式無法辨識"); }
+$("#btnRosterAdd").onclick = () => {
+  const added = [];
+  openModal("新增人員", "填寫後按「新增」，可以連續新增多位。",
+    `<label class="f" style="margin-top:0">姓名</label><input type="text" id="raName" maxlength="30">
+     <label class="f">身分證字號</label><input type="text" id="raId" maxlength="12" placeholder="例：A123456789" style="text-transform:uppercase">
+     <div class="err" id="raErr"></div><div class="hint" id="raDone"></div>`,
+    [{text:"完成"}, {text:"新增", cls:"primary", fn: async () => {
+      const name = $("#raName").value.replace(/\s+/g, ""), raw = $("#raId").value.replace(/\s+/g, "").toUpperCase();
+      $("#raErr").textContent = "";
+      if(!name){ $("#raErr").textContent = "請輸入姓名"; return true; }
+      if(raw && !normIdNo(raw)){ $("#raErr").textContent = "身分證字號格式不正確"; return true; }
+      const id = raw ? normIdNo(raw) : "";
+      if(roster.some(r => (id && r.idno && r.idno.toUpperCase() === id) || (!id && !r.idno && r.name === name))){ $("#raErr").textContent = `${name} 已經在名單中`; return true; }
+      try{ await saveRosterList(roster.concat([{ name, idno: id }]), () => `已新增 ${name}，名單共 ${roster.length} 人`); }
+      catch(e){ $("#raErr").textContent = e.message; return true; }
+      added.push(name); $("#raDone").textContent = "已新增：" + added.join("、");
+      $("#raName").value = ""; $("#raId").value = ""; $("#raName").focus();
+      return true;
+    }}]);
+  setTimeout(() => { const i = $("#raName"); if(i) i.focus(); }, 30);
 };
 $("#btnRosterPaste").onclick = () => {
   openModal("貼上名單", "從 Excel 複製「姓名」「身分證字號」兩欄貼上。",
@@ -1723,14 +1729,19 @@ $("#btnRosterPaste").onclick = () => {
     [{text:"取消"}, {text:"讀取", cls:"primary", fn: () => { confirmRoster(parseRosterRows($("#rosterText").value.split(/\r?\n/).map(l => l.split(/\t|,|，/)))); return true; }}]);
 };
 $("#btnRosterView").onclick = () => {
-  openModal(`應作答名單（${roster.length} 人）`, "",
-    `<div style="max-height:60vh;overflow:auto"><table><tr><th>#</th><th>姓名</th><th>身分證字號</th></tr>${roster.map((r,i)=>`<tr><td class="hint">${i+1}</td><td>${esc(r.name)}</td><td>${esc(maskId(r.idno)) || '<span class="hint">—</span>'}</td></tr>`).join("")}</table></div>`, [{text:"關閉"}]);
+  openModal(`名單（${roster.length} 人）`, "",
+    `<div style="max-height:60vh;overflow:auto"><table><tr><th>#</th><th>姓名</th><th>身分證字號</th><th></th></tr>${roster.map((r,i)=>`<tr><td class="hint">${i+1}</td><td>${esc(r.name)}</td><td>${esc(maskId(r.idno)) || '<span class="hint">—</span>'}</td><td><button class="btn sm danger" data-rdel="${i}">移除</button></td></tr>`).join("")}</table></div>`, [{text:"關閉"}]);
+  $$("[data-rdel]").forEach(b => b.onclick = async () => {
+    const r = roster[+b.dataset.rdel]; b.disabled = true;
+    try{ await saveRosterList(roster.filter((_, i) => i !== +b.dataset.rdel), () => `已移除 ${r.name}，名單共 ${roster.length} 人`); $("#btnRosterView").onclick(); }
+    catch(e){ toast(e.message); b.disabled = false; }
+  });
 };
 $("#btnRosterClear").onclick = () => confirmBox("清空名單", "確定清空應作答名單？", "清空", async ()=>{
   try{ roster = (await api("saveRoster", {quizId: rosterQuiz, roster: []})).roster; renderRosterSub(); toast("已清空"); }catch(e){ toast(e.message); }
 });
 // 簽到表的名單共用同一套按鈕功能
-["Upload","Paste","View","Clear"].forEach(k => { $("#ckBtnRoster" + k).onclick = () => $("#btnRoster" + k).onclick(); });
+["Upload","Paste","Add","View","Clear"].forEach(k => { $("#ckBtnRoster" + k).onclick = () => $("#btnRoster" + k).onclick(); });
 
 /* ---------- 完成狀況 ---------- */
 let prog = null, progFilter = "";
