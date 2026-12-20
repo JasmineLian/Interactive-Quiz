@@ -182,8 +182,16 @@ input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--l
 .mx-btns button{width:42px;height:38px;border:1px solid var(--line);border-radius:7px;background:#fff;font:inherit;font-weight:600;cursor:pointer;color:var(--ink)}
 .mx-btns button.sel{background:var(--brand);border-color:var(--brand);color:#fff}
 .mx-chk{display:inline-flex;gap:6px;align-items:center;font-size:14px;margin-top:8px;cursor:pointer}
-.ck-stat{display:block;text-decoration:none;color:var(--ink);font-size:14px;line-height:1.7}
-.ck-stat:hover b{color:var(--brand)}
+#ckTable tr.ck-main td{border-bottom:0;padding-bottom:4px}
+#ckTable tr.ck-sub td{padding-top:4px;padding-bottom:16px}
+#ckTable tr.ck-sub:hover td,#ckTable tr.ck-main:hover td{background:transparent}
+.mini-cards{display:flex;gap:6px;flex-wrap:wrap;text-decoration:none;color:var(--ink)}
+.mini{display:flex;flex-direction:column;min-width:120px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#fff;line-height:1.35;transition:box-shadow .15s,border-color .15s}
+.mini b{font-size:20px;font-weight:700}
+.mini span{font-size:12.5px;color:var(--muted)}
+.mini small{font-size:11.5px;color:var(--muted);margin-top:1px;max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini.ok b{color:var(--brand)}.mini.bad b{color:var(--bad)}.mini.warn b{color:#B4731F}
+.mini-cards:hover .mini{border-color:var(--brand-mid);box-shadow:0 2px 10px rgba(52,74,67,.08)}
 .stat-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
 .stat-card{text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:14px 16px;cursor:pointer;font:inherit;color:var(--ink)}
 .stat-card b{display:block;font-size:26px;line-height:1.15}
@@ -2222,19 +2230,20 @@ async function showCkHome(){
 function renderCkTable(){
   const t = $("#ckTable");
   if(!adminCks.length){ t.innerHTML = `<tr><td class="empty">還沒有簽到表，按「新增簽到表」開始</td></tr>`; return; }
+  // 簽到狀況：小卡片，跟問卷完成狀況同樣的閱讀方式
   const status = c => { const st = c.stats; if(!st) return '<span class="hint">—</span>';
     if(!st.people && !st.roster) return '<span class="hint">尚無人簽到</span>';
-    return `<a href="#" data-ckrec="${esc(c.id)}" class="ck-stat">
-      <b>${st.people}</b> 人簽到${c.outStart ? `<span class="hint">（完成簽退 ${st.done}）</span>` : ""}
-      ${st.roster ? `<div>名單 ${st.roster} 人：<span style="color:var(--brand)">已到 ${st.rosterCame}</span>・<span style="color:${st.absent ? "var(--bad)" : "var(--muted)"}">未到 ${st.absent}</span></div>` : ""}
-      ${st.outside ? `<div><span class="tag warn" title="${esc(st.outsideNames.join("、"))}">名單外 ${st.outside} 人</span> <span class="hint">${esc(st.outsideNames.slice(0, 3).join("、"))}${st.outside > 3 ? "…" : ""}</span></div>` : ""}</a>`; };
-  t.innerHTML = `<tr><th>主題</th><th>簽到時間</th><th>簽退時間</th><th>開放</th><th>簽到狀況</th><th></th></tr>` + adminCks.map(c=>`
-    <tr>
+    const mini = (n, l, cls, sm) => `<span class="mini ${cls || ""}"><b>${n}</b><span>${l}</span>${sm ? `<small>${esc(sm)}</small>` : ""}</span>`;
+    const cards = [mini(st.people, "簽到人數", "", c.outStart ? `完成簽退 ${st.done}` : "")];
+    if(st.roster) cards.push(mini(`${st.rosterCame}/${st.roster}`, "名單內已簽到", "ok", `出席率 ${Math.round(st.rosterCame / st.roster * 100)}%`),
+      mini(st.absent, "名單內未出席", st.absent ? "bad" : ""), mini(st.outside, "名單外簽到", st.outside ? "warn" : "", st.outsideNames.slice(0, 2).join("、") + (st.outside > 2 ? "…" : "")));
+    return `<a href="#" data-ckrec="${esc(c.id)}" class="mini-cards" title="點我看簽到名單${st.outside ? "\n名單外：" + esc(st.outsideNames.join("、")) : ""}">${cards.join("")}</a>`; };
+  t.innerHTML = `<tr><th>主題</th><th>簽到時間</th><th>簽退時間</th><th>開放</th><th></th></tr>` + adminCks.map(c=>`
+    <tr class="ck-main">
       <td><a href="#" data-ckedit="${esc(c.id)}" style="color:var(--ink);font-weight:500">${esc(c.title)}</a></td>
       <td class="hint" style="white-space:nowrap">${esc(md(c.inStart))} ${esc(hm(c.inStart))}–${esc(hm(c.inEnd))}</td>
       <td class="hint" style="white-space:nowrap">${c.outStart ? `${esc(md(c.outStart))} ${esc(hm(c.outStart))}–${esc(hm(c.outEnd))}` : "—"}</td>
       <td style="white-space:nowrap">${c.open ? '<span class="tag ok">開放</span>' : '<span class="tag neu">關閉</span>'}</td>
-      <td style="min-width:13em">${status(c)}</td>
       <td><div class="row" style="gap:4px;min-width:210px">
         <button class="btn sm" data-ckedit="${esc(c.id)}">編輯</button>
         <button class="btn sm" data-ckprev="${esc(c.id)}">預覽</button>
@@ -2242,7 +2251,8 @@ function renderCkTable(){
         <button class="btn sm" data-cklink="${esc(c.id)}">複製連結</button>
         <button class="btn sm danger" data-ckdel="${esc(c.id)}">刪除</button>
       </div></td>
-    </tr>`).join("");
+    </tr>
+    <tr class="ck-sub"><td colspan="5">${status(c)}</td></tr>`).join("");
   $$("[data-ckedit]").forEach(b => b.onclick = e => { e.preventDefault(); openCk(adminCks.find(c=>c.id===b.dataset.ckedit)); });
   $$("[data-ckrec]").forEach(b => b.onclick = e => { e.preventDefault(); openCkRec(adminCks.find(c=>c.id===b.dataset.ckrec)); });
   $$("[data-cklink]").forEach(b => b.onclick = () => copyText(ckLink(b.dataset.cklink)));
