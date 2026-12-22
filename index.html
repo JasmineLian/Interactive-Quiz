@@ -91,6 +91,9 @@ textarea{resize:vertical;min-height:80px;line-height:1.6}
 .welcome .art{position:relative;z-index:1;width:210px;flex-shrink:0;margin:-6px -6px -10px 0}
 .form-card{padding:30px 32px;border-radius:22px}
 .quiz-name{display:flex;flex-direction:column;gap:2px;background:var(--brand-tint);border:1px solid var(--brand-soft);border-left:4px solid var(--forest);border-radius:12px;padding:12px 16px;margin-bottom:6px}
+.unit-fixed{display:flex;align-items:center;gap:8px;margin-top:14px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.unit-fixed span{font-weight:600;color:var(--ink)}
+.unit-fixed b{margin-left:auto;color:var(--brand)}
 .quiz-name .lbl{font-size:13px;color:var(--muted)}
 .quiz-name b{font-size:17px;color:var(--brand);line-height:1.45}
 .ic{display:inline-block;width:17px;height:17px;margin-right:7px;vertical-align:-3px;background:var(--forest);-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
@@ -367,6 +370,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
         </div>
         <label class="f" for="inName" id="lblName"><i class="ic ic-user"></i>姓名</label>
         <input type="text" id="inName" placeholder="請輸入您的姓名" maxlength="50">
+        <div id="unitFixed" class="unit-fixed hidden"><i class="ic ic-unit"></i><span>所屬單位</span><b id="unitFixedName"></b></div>
         <div id="unitBox">
         <label class="f" for="inUnit" id="lblUnit"><i class="ic ic-unit"></i>所屬單位</label>
         <select id="inUnitSel"></select>
@@ -607,6 +611,10 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
         <div class="row" style="flex-wrap:nowrap">
           <input type="text" id="quizLink" readonly style="flex:1">
           <button class="btn sm" id="btnCopyLink">複製</button>
+        </div>
+        <div id="unitLinkBox" class="hidden">
+          <label class="f">各單位專屬連結 <span class="hint">（作答者不用選單位，自動記為該單位）</span></label>
+          <div id="unitLinks"></div>
         </div>
         <div id="postLinkBox">
           <label class="f">後測連結</label>
@@ -865,6 +873,8 @@ let S = null, tick = null;
 const fixedQuiz = (()=>{ try{ return new URLSearchParams(location.search).get("quiz") || ""; }catch(e){ return ""; } })();
 const fixedStage = (()=>{ try{ const v = new URLSearchParams(location.search).get("stage"); return v === "pre" || v === "post" ? v : ""; }catch(e){ return ""; } })();
 const STAGE_LABEL = {pre:"前測", post:"後測"};
+const fixedUnit = (()=>{ try{ return (new URLSearchParams(location.search).get("unit") || "").trim().slice(0, 50); }catch(e){ return ""; } })();   // 單位專屬連結
+const unitLockedNow = () => !!fixedUnit && !$("#unitFixed").classList.contains("hidden");
 const qKey = q => q.id + "|" + (q.stage || "");
 const qLabel = q => q.title + (q.stage ? `（${STAGE_LABEL[q.stage]}）` : "");
 const pickList = () => (meta ? meta.quizzes : []).filter(q => !fixedQuiz || (q.id === fixedQuiz && (!fixedStage || q.stage === fixedStage)));
@@ -884,6 +894,7 @@ function applyUnits(m){
 function toggleOtherUnit(){ $("#inUnit").classList.toggle("hidden", $("#inUnitSel").value !== "__other"); }
 $("#inUnitSel").onchange = () => { toggleOtherUnit(); if($("#inUnitSel").value === "__other") $("#inUnit").focus(); };
 function currentUnit(){
+  if(unitLockedNow()) return fixedUnit;
   const sel = $("#inUnitSel");
   return (sel.classList.contains("hidden") || sel.value === "__other" ? $("#inUnit").value : sel.value).trim();
 }
@@ -927,7 +938,10 @@ $("#inQuiz").onchange = refreshPick;
 const askUnitOf = q => !q || q.askUnit !== false, askIdOf = q => !!(q && q.askId);
 function setIdMode(q){
   const on = askIdOf(q);
-  $("#unitBox").classList.toggle("hidden", !askUnitOf(q)); $("#idBox").classList.toggle("hidden", !on);
+  const lu = meta && meta.unitsLocked && (meta.units||[]).length ? meta.units : null;
+  const ul = !!fixedUnit && askUnitOf(q) && (!lu || lu.includes(fixedUnit));   // 用單位專屬連結進來：不用選單位
+  $("#unitBox").classList.toggle("hidden", !askUnitOf(q) || ul); $("#unitFixed").classList.toggle("hidden", !ul); $("#unitFixedName").textContent = fixedUnit;
+  $("#idBox").classList.toggle("hidden", !on);
   $("#lblName").innerHTML = '<i class="ic ic-user"></i>' + (on ? '姓名（本名）<span class="req">＊</span>' : "姓名");
   $("#inName").placeholder = on ? "請輸入您的本名" : "請輸入您的姓名";
 }
@@ -1155,7 +1169,7 @@ $("#btnSubmit").onclick = () => {
   const what = ["姓名", S.askUnit ? "單位" : "", S.byId ? "身分證字號" : ""].filter(Boolean).join("、");
   openModal("確認交卷", (optLeft.length ? `第 ${optLeft.join("、")} 題是選填題，沒有填寫也可以交卷。` : "") + `請確認${what}，交卷後無法修改。`,
     `<label class="f" style="margin-top:0">姓名${S.byId ? "（本名）" : ""}</label><input type="text" id="cfName" maxlength="50" value="${esc(S.name)}" style="${box}">` +
-    (S.askUnit ? `<label class="f">單位</label>` + (locked
+    (S.askUnit ? `<label class="f">單位</label>` + (fixedUnit ? `<input type="text" id="cfUnit" readonly value="${esc(S.unit)}" style="${box};background:var(--bg)">` : locked
       ? `<select id="cfUnit">${meta.units.map(u=>`<option value="${esc(u)}" ${u===S.unit?"selected":""}>${esc(u)}</option>`).join("")}</select>`
       : `<input type="text" id="cfUnit" maxlength="50" value="${esc(S.unit)}" style="${box}">`) : "") +
     (S.byId ? `<label class="f">身分證字號</label><input type="text" id="cfId" maxlength="12" value="${esc(S.idno)}" style="${box};text-transform:uppercase">` : "") +
@@ -1390,6 +1404,17 @@ let bank = null, bankDirty = false;   // bank = 正在編輯的那份測驗
 
 const quizLink = (id, stage) => location.origin + location.pathname + "?quiz=" + encodeURIComponent(id) + (stage ? "&stage=" + stage : "");
 const KIND_TAG = q => q.kind === "annual" ? '<span class="tag pre">年度調查</span>' : q.kind === "satisfaction" ? '<span class="tag warn">滿意度</span>' : q.kind === "survey" ? '<span class="tag neu">問卷</span>' : q.prepost ? '<span class="tag pre">前後測</span>' : '<span class="tag ok">測驗</span>';
+const unitLink = (id, stage, unit) => quizLink(id, stage) + "&unit=" + encodeURIComponent(unit);
+function renderUnitLinks(){
+  const units = (settings && settings.units) || [], pp = !!bank.prepost, on = bank.askUnit !== false && units.length > 0;
+  $("#unitLinkBox").classList.toggle("hidden", !on); if(!on){ $("#unitLinks").innerHTML = ""; return; }
+  const box = "flex:1;min-width:0;padding:7px 10px;border:1px solid var(--line);border-radius:9px;font:inherit;font-size:13px";
+  $("#unitLinks").innerHTML = units.map((u, k) => (pp ? ["pre","post"] : [""]).map(st =>
+    `<div class="row" style="flex-wrap:nowrap;margin-top:6px"><span style="min-width:96px;font-size:14px">${esc(u)}${st ? `（${STAGE_LABEL[st]}）` : ""}</span>
+     <input type="text" readonly value="${esc(unitLink(bank.id, st, u))}" style="${box}" onclick="this.select()">
+     <button class="btn sm" data-ul="${k}" data-st="${st}">複製</button></div>`).join("")).join("");
+  $$("[data-ul]").forEach(b => b.onclick = () => copyText(unitLink(bank.id, b.dataset.st, units[+b.dataset.ul])));
+}
 function showLinks(q){
   if(!q.prepost){ copyText(quizLink(q.id)); return; }
   const box = "flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:9px;font:inherit";
@@ -1643,6 +1668,7 @@ function renderBank(){
   $("#quizLink").value = quizLink(bank.id, pp ? "pre" : "");
   $("#postLinkBox").classList.toggle("hidden", !pp);
   $("#quizLinkPost").value = quizLink(bank.id, "post");
+  renderUnitLinks();
   const nPre = bank.questions.filter(q=>q.pre).length, nAll = bank.questions.length;
   $("#preBar").classList.toggle("hidden", !pp);
   $("#preBarText").innerHTML = `前測 <b>${nPre}</b> 題（勾選「前測題」的題目）｜後測 <b>${nAll}</b> 題（全部）` +
@@ -1757,7 +1783,7 @@ function renderBank(){
 $("#setTitle").oninput = e => { bank.title = e.target.value; $("#editTitle").textContent = e.target.value || "未命名測驗"; markDirty(); };
 $("#setOpen").onchange = e => { bank.open = e.target.checked; markDirty(); };
 $("#setPostOpen").onchange = e => { bank.postOpen = e.target.checked; markDirty(); };
-$("#setAskUnit").onchange = e => { bank.askUnit = e.target.checked; markDirty(); };
+$("#setAskUnit").onchange = e => { bank.askUnit = e.target.checked; markDirty(); renderUnitLinks(); };
 $("#setAskId").onchange = e => { bank.askId = e.target.checked; markDirty(); };
 $("#setIntro").oninput = e => { bank.intro = e.target.value; markDirty(); };
 $("#setOutro").oninput = e => { bank.outro = e.target.value; markDirty(); };
