@@ -1586,13 +1586,13 @@ function validateBank(){
   for(let i=0;i<bank.questions.length;i++){
     const q = bank.questions[i];
     if(q.cond){ const j = bank.questions.findIndex(p => p.id === q.cond.q);
-      if(j < 0 || j >= i || bank.questions[j].options[q.cond.opt] === undefined) return `第 ${i+1} 題的顯示條件失效（條件題目已刪除或移到後面），請重新設定`; }
-    if(!q.text.trim()) return q.type === "section" ? `第 ${i+1} 題（說明區段）沒有標題` : `第 ${i+1} 題沒有題目`;
+      if(j < 0 || j >= i || bank.questions[j].options[q.cond.opt] === undefined) return `第 ${qNo(i)} 題的顯示條件失效（條件題目已刪除或移到後面），請重新設定`; }
+    if(!q.text.trim()) return q.type === "section" ? `第 ${qNo(i)+1} 題前面的說明區段沒有標題` : `第 ${qNo(i)} 題沒有題目`;
     if(q.type === "text" || q.type === "section") continue;
-    if(q.type === "matrix"){ if(!q.options.length) return `第 ${i+1} 題（矩陣量表）沒有評分項目`; const m = q.matrix; if(!(m.lo < m.hi) || m.hi - m.lo > 10) return `第 ${i+1} 題分數範圍不正確（最低分要小於最高分，最多 11 個刻度）`; continue; }
-    if(q.type === "scale"){ const lo = parseInt(q.options[0]), hi = parseInt(q.options[1]); if(!(lo < hi) || hi - lo > 10) return `第 ${i+1} 題量表分數範圍不正確（最低分要小於最高分，最多 11 個刻度）`; continue; }
-    if(q.options.some(o=>!String(o).trim())) return `第 ${i+1} 題有空白選項`;
-    if(!NOSCORE(bank.kind) && !q.answer.length) return `第 ${i+1} 題沒有設定正確答案`;
+    if(q.type === "matrix"){ if(!q.options.length) return `第 ${qNo(i)} 題（矩陣量表）沒有評分項目`; const m = q.matrix; if(!(m.lo < m.hi) || m.hi - m.lo > 10) return `第 ${qNo(i)} 題分數範圍不正確（最低分要小於最高分，最多 11 個刻度）`; continue; }
+    if(q.type === "scale"){ const lo = parseInt(q.options[0]), hi = parseInt(q.options[1]); if(!(lo < hi) || hi - lo > 10) return `第 ${qNo(i)} 題量表分數範圍不正確（最低分要小於最高分，最多 11 個刻度）`; continue; }
+    if(q.options.some(o=>!String(o).trim())) return `第 ${qNo(i)} 題有空白選項`;
+    if(!NOSCORE(bank.kind) && !q.answer.length) return `第 ${qNo(i)} 題沒有設定正確答案`;
   }
   if((bank.open || bank.postOpen) && !bank.questions.length) return "沒有題目的測驗不能開放作答";
   if(bank.prepost && bank.open && !bank.questions.some(q=>q.pre)) return "前測沒有題目：請勾選「前測題」，或按「前一半設為前測題」";
