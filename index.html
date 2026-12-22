@@ -572,6 +572,16 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
           <label><input type="checkbox" id="setOpen" style="accent-color:var(--brand)"> <span id="setOpenLabel">開放作答</span></label>
           <label id="postOpenWrap"><input type="checkbox" id="setPostOpen" style="accent-color:var(--brand)"> 開放後測</label>
         </div>
+        <label class="f">作答時間</label>
+        <div class="stage-row" style="margin-top:2px">
+          <label><input type="radio" name="setWin" value="none" style="accent-color:var(--brand)"> 不限時</label>
+          <label><input type="radio" name="setWin" value="range" style="accent-color:var(--brand)"> 設定起訖時間</label>
+        </div>
+        <div id="winBox" class="hidden" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px">
+          <div><div class="hint" style="display:flex;justify-content:space-between">開始<label style="cursor:pointer"><input type="checkbox" id="setStartNow" style="accent-color:var(--brand)"> 即時起</label></div><input type="datetime-local" id="setStart"></div>
+          <div><div class="hint">結束</div><input type="datetime-local" id="setEnd"></div>
+        </div>
+        <div class="hint" id="winHint" style="margin-top:4px">只有在這段時間內可以開始作答（還要勾選「開放作答」）；截止前已開始的人，截止後 60 分鐘內仍可交卷。</div>
         <label class="f">作答者登入要填（姓名一定要填）</label>
         <div class="stage-row" style="margin-top:2px">
           <label><input type="checkbox" id="setAskUnit" style="accent-color:var(--brand)"> 單位</label>
@@ -877,7 +887,8 @@ const fixedUnit = (()=>{ try{ return (new URLSearchParams(location.search).get("
 const unitLockedNow = () => !!fixedUnit && !$("#unitFixed").classList.contains("hidden");
 const qKey = q => q.id + "|" + (q.stage || "");
 const qLabel = q => q.title + (q.stage ? `（${STAGE_LABEL[q.stage]}）` : "");
-const pickList = () => (meta ? meta.quizzes : []).filter(q => !fixedQuiz || (q.id === fixedQuiz && (!fixedStage || q.stage === fixedStage)));
+const winText = q => q.start && q.end ? `${q.start} ～ ${q.end}` : q.start ? `${q.start} 起` : q.end ? `即時起 ～ ${q.end}` : "";
+const pickList = () => (meta ? meta.quizzes : []).filter(q => !q.win).filter(q => !fixedQuiz || (q.id === fixedQuiz && (!fixedStage || q.stage === fixedStage)));
 
 function applyUnits(m){
   const units = m.units || [];
@@ -923,6 +934,8 @@ function refreshPick(){
   if(fixedQuiz && qs.length <= 1){
     $("#quizPick").classList.add("hidden");
     setHeaderTitle(q ? qLabel(q) : "");
+    const w = !q && fixedQuiz && meta && meta.quizzes.find(x => x.id === fixedQuiz && x.win && (!fixedStage || x.stage === fixedStage));
+    if(w){ setHeaderTitle(qLabel(w)); notice(`${w.win === "before" ? "還沒開始作答" : "作答時間已截止"}（作答時間：${winText(w)}）`, true); pickOk = false; $("#btnStart").disabled = true; return; }
     if(!q){ notice(fixedStage ? `這份測驗的${STAGE_LABEL[fixedStage]}目前未開放` : "這份測驗不存在或未開放作答", true); pickOk = false; $("#btnStart").disabled = true; return; }
   } else {
     $("#quizPick").classList.toggle("hidden", qs.length <= 1);
@@ -931,7 +944,7 @@ function refreshPick(){
   }
   setIdMode(q);
   $("#quizIntro").textContent = q && q.intro ? q.intro : ""; $("#quizIntro").classList.toggle("hidden", !(q && q.intro && q.intro.trim()));
-  notice(q ? "" : "請先選擇測驗或問卷");
+  notice(q ? (winText(q) ? "作答時間：" + winText(q) : "") : "請先選擇測驗或問卷");
   pickOk = !!q; updateStartState();
 }
 $("#inQuiz").onchange = refreshPick;
@@ -1445,7 +1458,7 @@ function renderQuizTable(){
       <td>${KIND_TAG(q)}</td>
       <td>${q.prepost ? `${q.count}<div class="hint">前測 ${q.preCount}</div>` : q.count}</td>
       <td>${q.rosterCount ? q.rosterCount + " 人" : '<span class="hint">—</span>'}</td>
-      <td>${q.prepost ? openBox(q, "pre", q.open, "前測") + "<br>" + openBox(q, "post", q.postOpen, "後測") : openBox(q, "", q.open, "")}</td>
+      <td>${q.prepost ? openBox(q, "pre", q.open, "前測") + "<br>" + openBox(q, "post", q.postOpen, "後測") : openBox(q, "", q.open, "")}${winText(q) ? `<div class="hint" style="white-space:nowrap">⏱ ${esc(winText(q))}</div>` : ""}</td>
       <td class="hint">${esc(q.lastUpdate)}</td>
       <td><div class="row" style="gap:4px;min-width:240px">
         <button class="btn sm" data-edit="${esc(q.id)}">編輯</button>
@@ -1607,6 +1620,11 @@ function condSelect(q, i){
     <option value="">一律顯示</option>${opts}${bad ? `<option value="${esc(cur)}">（條件題目已刪除或移到後面，請重新設定）</option>` : ""}</select>`;
 }
 function validateBank(){
+  if($("[name=setWin][value=range]").checked){
+    if(!$("#setStartNow").checked && !bank.start) return "請填寫作答開始時間，或勾選「即時起」";
+    if(!bank.start && !bank.end) return "勾選「即時起」時，請填寫作答結束時間";
+    if(bank.start && bank.end && bank.start >= bank.end) return "作答結束時間要晚於開始時間";
+  }
   if(!String(bank.title||"").trim()) return "請輸入測驗名稱";
   for(let i=0;i<bank.questions.length;i++){
     const q = bank.questions[i];
@@ -1651,6 +1669,11 @@ function renderBank(){
   $("#setOpenLabel").textContent = pp ? "開放前測" : "開放作答";
   $("#postOpenWrap").classList.toggle("hidden", !pp);
   $("#setPostOpen").checked = !!bank.postOpen;
+  const hasWin = !!(bank.start || bank.end);
+  $$("[name=setWin]").forEach(r => r.checked = r.value === (hasWin ? "range" : "none"));
+  $("#winBox").classList.toggle("hidden", !hasWin); $("#winHint").classList.toggle("hidden", !hasWin);
+  $("#setStart").value = toLocalInput(bank.start || ""); $("#setEnd").value = toLocalInput(bank.end || "");
+  $("#setStartNow").checked = hasWin && !bank.start; $("#setStart").disabled = $("#setStartNow").checked;
   $("#setAskUnit").checked = bank.askUnit !== false; $("#setAskId").checked = !!bank.askId;
   $("#linkBox").classList.toggle("hidden", bank.kind !== "satisfaction");
   const exams = adminQuizzes.filter(q => q.kind === "exam" && q.id !== bank.id);
@@ -1783,6 +1806,15 @@ function renderBank(){
 $("#setTitle").oninput = e => { bank.title = e.target.value; $("#editTitle").textContent = e.target.value || "未命名測驗"; markDirty(); };
 $("#setOpen").onchange = e => { bank.open = e.target.checked; markDirty(); };
 $("#setPostOpen").onchange = e => { bank.postOpen = e.target.checked; markDirty(); };
+$$("[name=setWin]").forEach(r => r.onchange = () => {
+  const on = $("[name=setWin][value=range]").checked;
+  $("#winBox").classList.toggle("hidden", !on); $("#winHint").classList.toggle("hidden", !on);
+  if(on && !$("#setStart").value){ $("#setStartNow").checked = true; $("#setStart").disabled = true; }
+  if(!on){ bank.start = ""; bank.end = ""; } else { bank.start = fromLocalInput($("#setStart").value); bank.end = fromLocalInput($("#setEnd").value); }
+  markDirty();
+});
+["setStart","setEnd"].forEach(id => $("#"+id).addEventListener("input", () => { bank.start = fromLocalInput($("#setStart").value); bank.end = fromLocalInput($("#setEnd").value); markDirty(); }));
+$("#setStartNow").onchange = e => { $("#setStart").disabled = e.target.checked; if(e.target.checked) $("#setStart").value = ""; bank.start = fromLocalInput($("#setStart").value); markDirty(); };
 $("#setAskUnit").onchange = e => { bank.askUnit = e.target.checked; markDirty(); renderUnitLinks(); };
 $("#setAskId").onchange = e => { bank.askId = e.target.checked; markDirty(); };
 $("#setIntro").oninput = e => { bank.intro = e.target.value; markDirty(); };
